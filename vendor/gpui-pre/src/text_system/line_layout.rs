@@ -249,6 +249,66 @@ impl LineLayout {
         spans
     }
 
+
+    /// Whether the paragraph reads right to left: CoreText ordered it with its logical start
+    /// at the right, so the leftmost glyph comes later in the text than the rightmost.
+    /// (KAFZOON Studio patch.)
+    pub fn is_rtl_paragraph(&self) -> bool {
+        let first = self.runs.iter().flat_map(|run| run.glyphs.iter()).next();
+        let last = self.runs.iter().rev().flat_map(|run| run.glyphs.iter().rev()).next();
+        matches!((first, last), (Some(first), Some(last)) if first.index > last.index)
+    }
+
+    /// Wrapping for a right-to-left paragraph: lines are filled from the right edge, breaking
+    /// at spaces, so the first line holds the start of the text. Returns the first glyph (in
+    /// visual order) of every chunk but the leftmost; `paint_line` draws the chunks bottom up.
+    /// (KAFZOON Studio patch: the left-to-right scan put the end of Arabic text on line one.)
+    fn compute_wrap_boundaries_rtl(
+        &self,
+        text: &str,
+        wrap_width: Pixels,
+        max_lines: Option<usize>,
+    ) -> SmallVec<[WrapBoundary; 1]> {
+        // One entry per cluster (glyphs sharing a byte index), in visual order.
+        let mut glyphs: Vec<(WrapBoundary, usize, Pixels)> = Vec::new();
+        for (run_ix, run) in self.runs.iter().enumerate() {
+            for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                if glyphs.last().is_some_and(|(_, index, _)| *index == glyph.index) {
+                    continue;
+                }
+                glyphs.push((WrapBoundary { run_ix, glyph_ix }, glyph.index, glyph.position.x));
+            }
+        }
+        let right_of = |i: usize| glyphs.get(i + 1).map_or(self.width, |g| g.2);
+        let is_space = |i: usize| text.as_bytes().get(glyphs[i].1) == Some(&b' ');
+
+        let mut starts: SmallVec<[WrapBoundary; 1]> = SmallVec::new();
+        let mut line_right = self.width;
+        let mut space: Option<usize> = None;
+        let mut i = glyphs.len();
+        while i > 0 {
+            i -= 1;
+            let too_wide = line_right - glyphs[i].2 > wrap_width;
+            // A glyph wider than the whole line still gets a line of its own.
+            if too_wide && right_of(i) < line_right {
+                if max_lines.is_some_and(|max| starts.len() + 1 >= max) {
+                    break;
+                }
+                // Break at the last space seen on this line, else right of this glyph.
+                let start = space.take().unwrap_or(i + 1);
+                starts.push(glyphs[start].0);
+                line_right = glyphs[start].2;
+                i = start;
+                continue;
+            }
+            if is_space(i) {
+                space = Some(i);
+            }
+        }
+        starts.reverse();
+        starts
+    }
+
     /// The corresponding Font at the given index
     pub fn font_id_for_index(&self, index: usize) -> Option<FontId> {
         for run in &self.runs {
@@ -330,6 +390,9 @@ impl LineLayout {
         max_lines: Option<usize>,
         scratch: &mut WrapScratch,
     ) -> SmallVec<[WrapBoundary; 1]> {
+        if self.is_rtl_paragraph() {
+            return self.compute_wrap_boundaries_rtl(text, wrap_width, max_lines);
+        }
         let mut boundaries = SmallVec::new();
         let mut current_segment: Option<Range<usize>> = None;
         let mut last_candidate_ix = None;

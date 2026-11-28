@@ -5,12 +5,16 @@ Local copies of `gpui-pre` 0.3.14 (Zed's GPUI) and `gpui-base` 0.11.0 (GPUI Kit'
 Both are Apache-2.0 (`vendor/*/LICENSE-APACHE`). The `.patch` files here are the differences
 against the published crates (`diff -ruN`), so they can be reviewed or sent upstream.
 
-## gpui-pre.patch (1 file: `src/text_system/line_layout.rs`)
+## gpui-pre.patch (2 files: `src/text_system/line_layout.rs`, `line.rs`)
 CoreText gives glyphs in visual order; inside a right-to-left run the byte index falls as x grows.
 `LineLayout` assumed the opposite, so clicks, the caret and the selection were wrong in Arabic.
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph
   keep the original code path).
 - New `selection_spans(start, end)`: one x span per visual stretch of a logical range.
+- Wrapping: a right-to-left paragraph (`is_rtl_paragraph`: its leftmost glyph comes later in the
+  text than its rightmost) is wrapped from the right edge, breaking at spaces
+  (`compute_wrap_boundaries_rtl`), and `paint_line` / `paint_line_background` draw its chunks
+  bottom up. Before, the left-to-right scan put the END of an Arabic text on the first line.
 
 ## gpui-base.patch (6 files)
 - `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
@@ -22,6 +26,9 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
   direction of the text at the caret, not only by the global layout direction.
 
 ## Not done
+- Hit-testing inside wrapped right-to-left text (`WrappedLineLayout::index_for_position`) still
+  assumes top-down chunks: clicking into a wrapped Arabic label would pick the wrong line. The
+  inputs do not use it (they wrap on their own).
 - At a boundary between an Arabic and a Latin run the caret direction is decided by the
   neighbouring letters, not by a full bidi map; arrows can pause or jump there.
 - Field alignment (right when the first strong letter is RTL) is done by the app, not the library:

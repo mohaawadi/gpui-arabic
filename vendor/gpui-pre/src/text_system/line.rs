@@ -554,6 +554,10 @@ fn paint_line(
         let mut current_underline: Option<(Point<Pixels>, UnderlineStyle, Range<usize>)> = None;
         let mut current_strikethrough: Option<(Point<Pixels>, StrikethroughStyle)> = None;
         let text_system = cx.text_system().clone();
+        // A right-to-left paragraph's chunks come left to right, which is last line first:
+        // draw them bottom up. (KAFZOON Studio patch.)
+        let rtl = layout.is_rtl_paragraph() && !wrap_boundaries.is_empty();
+        let line_step = if rtl { -line_height } else { line_height };
         let mut glyph_origin = point(
             aligned_origin_x(
                 origin,
@@ -563,7 +567,11 @@ fn paint_line(
                 layout,
                 wraps.peek(),
             ),
-            origin.y,
+            if rtl {
+                origin.y + line_height * wrap_boundaries.len() as f32
+            } else {
+                origin.y
+            },
         );
         let mut prev_glyph_position = Point::default();
         let mut max_glyph_size = size(px(0.), px(0.));
@@ -626,7 +634,7 @@ fn paint_line(
                         layout,
                         wraps.peek(),
                     );
-                    glyph_origin.y += line_height;
+                    glyph_origin.y += line_step;
                 }
                 prev_glyph_position = glyph.position;
 
@@ -809,6 +817,9 @@ fn paint_line_background(
     window.paint_layer(|window| {
         let mut decoration_runs = decoration_runs.iter();
         let mut wraps = wrap_boundaries.iter().peekable();
+        // Bottom up for a right-to-left paragraph, as in `paint_line`. (KAFZOON Studio patch.)
+        let rtl = layout.is_rtl_paragraph() && !wrap_boundaries.is_empty();
+        let line_step = if rtl { -line_height } else { line_height };
         let mut run_end = 0;
         let mut current_background: Option<(Point<Pixels>, Hsla)> = None;
         let text_system = cx.text_system().clone();
@@ -821,7 +832,11 @@ fn paint_line_background(
                 layout,
                 wraps.peek(),
             ),
-            origin.y,
+            if rtl {
+                origin.y + line_height * wrap_boundaries.len() as f32
+            } else {
+                origin.y
+            },
         );
         let mut prev_glyph_position = Point::default();
         let mut max_glyph_size = size(px(0.), px(0.));
@@ -861,7 +876,7 @@ fn paint_line_background(
                         layout,
                         wraps.peek(),
                     );
-                    glyph_origin.y += line_height;
+                    glyph_origin.y += line_step;
                 }
                 prev_glyph_position = glyph.position;
 
