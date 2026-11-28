@@ -50,6 +50,22 @@ pub struct ShapedLine {
 }
 
 impl ShapedLine {
+    /// The x of the caret at byte `index`, knowing the text's directions.
+    /// (KAFZOON Studio patch: a lone Arabic letter got its caret on the wrong side.)
+    pub fn x_for_index(&self, index: usize) -> Pixels {
+        self.layout.x_for_index_with(Some(&self.text), index)
+    }
+
+    /// The caret position nearest to `x`, knowing the text's directions.
+    pub fn closest_index_for_x(&self, x: Pixels) -> usize {
+        self.layout.closest_index_for_x_with(Some(&self.text), x)
+    }
+
+    /// The x spans a byte range covers, knowing the text's directions.
+    pub fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
+        self.layout.selection_spans_with(Some(&self.text), start, end)
+    }
+
     /// Returns a forward-only cursor for this shaped line.
     pub fn cursor(&self) -> ShapedLineCursor<'_> {
         assert_eq!(
@@ -300,7 +316,7 @@ impl<'a> ShapedLineCursor<'a> {
             let (piece, rest) = remainder.split_at(byte_index - previous_index);
             *remainder = rest;
             self.byte_index = byte_index;
-            self.x_offset = self.line.layout.x_for_index(byte_index);
+            self.x_offset = self.line.x_for_index(byte_index);
             return piece;
         }
         let mut runs = Vec::new();

@@ -57,6 +57,24 @@ pub struct ShapedGlyph {
     pub is_emoji: bool,
 }
 
+/// A letter of a right-to-left script (Arabic, Hebrew, Syriac, Thaana, N'Ko, ...).
+fn is_rtl_letter(c: char) -> bool {
+    c.is_alphabetic()
+        && matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
+/// `Some(true)` for a right-to-left letter, `Some(false)` for any other letter, `None` for
+/// digits, spaces, punctuation and emoji (they take their neighbours' direction).
+fn strong_direction(c: char) -> Option<bool> {
+    if is_rtl_letter(c) {
+        Some(true)
+    } else if c.is_alphabetic() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// One shaped cluster of a line, see [`LineLayout::bidi_clusters`].
 struct BidiCluster {
     start_ix: usize,
@@ -86,7 +104,13 @@ impl LineLayout {
     /// closest_index_for_x returns the character boundary closest to the given x coordinate
     /// (e.g. to handle aligning up/down arrow keys)
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
-        if let Some(clusters) = self.bidi_clusters() {
+        self.closest_index_for_x_with(None, x)
+    }
+
+    /// [`Self::closest_index_for_x`], told the line's text so a lone right-to-left letter is
+    /// known as one. (KAFZOON Studio patch.)
+    pub fn closest_index_for_x_with(&self, text: Option<&str>, x: Pixels) -> usize {
+        if let Some(clusters) = self.bidi_clusters(text) {
             return Self::closest_index_in_clusters(&clusters, x);
         }
         let mut prev_index = 0;
@@ -119,7 +143,12 @@ impl LineLayout {
 
     /// The x position of the character at the given index
     pub fn x_for_index(&self, index: usize) -> Pixels {
-        if let Some(clusters) = self.bidi_clusters() {
+        self.x_for_index_with(None, index)
+    }
+
+    /// [`Self::x_for_index`], told the line's text. (KAFZOON Studio patch.)
+    pub fn x_for_index_with(&self, text: Option<&str>, index: usize) -> Pixels {
+        if let Some(clusters) = self.bidi_clusters(text) {
             if let Some(x) = Self::x_in_clusters(&clusters, index) {
                 return x;
             }
@@ -142,12 +171,14 @@ impl LineLayout {
     /// CoreText hands glyphs over in visual order, and inside a right-to-left run the byte
     /// index of the glyphs decreases as x grows. A glyph's width is the distance to the next
     /// glyph in visual order. (KAFZOON Studio patch, for Arabic caret and selection.)
-    fn bidi_clusters(&self) -> Option<Vec<BidiCluster>> {
+    fn bidi_clusters(&self, text: Option<&str>) -> Option<Vec<BidiCluster>> {
         let mut glyphs = self.runs.iter().flat_map(|run| run.glyphs.iter());
         let mut prev = glyphs.next()?.index;
-        let mut has_rtl = false;
+        // With the text at hand a single right-to-left letter counts too (it has no
+        // neighbour whose index could fall).
+        let mut has_rtl = text.is_some_and(|t| t.chars().any(is_rtl_letter));
         for glyph in glyphs {
-            if glyph.index < prev {
+            if has_rtl || glyph.index < prev {
                 has_rtl = true;
                 break;
             }
@@ -179,12 +210,19 @@ impl LineLayout {
                 self.width
             };
         }
-        // Direction from the neighbours in visual order.
+        // Direction: the cluster's own letter when the text is known and the letter is a
+        // strong one, else the neighbours in visual order.
         for i in 0..count {
             let here = clusters[i].start_ix;
-            let next_smaller = i + 1 < count && clusters[i + 1].start_ix < here;
-            let prev_larger = i > 0 && clusters[i - 1].start_ix > here;
-            clusters[i].rtl = next_smaller || prev_larger;
+            let own = text
+                .and_then(|t| t.get(here..))
+                .and_then(|rest| rest.chars().next())
+                .and_then(strong_direction);
+            clusters[i].rtl = own.unwrap_or_else(|| {
+                let next_smaller = i + 1 < count && clusters[i + 1].start_ix < here;
+                let prev_larger = i > 0 && clusters[i - 1].start_ix > here;
+                next_smaller || prev_larger
+            });
         }
         // A cluster ends where the next one, in logical order, begins.
         let mut starts: Vec<usize> = clusters.iter().map(|c| c.start_ix).collect();
@@ -232,7 +270,17 @@ impl LineLayout {
     /// cover several separate stretches, and each one is returned on its own, so a
     /// selection is painted exactly where its characters are. (KAFZOON Studio patch.)
     pub fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
-        let Some(clusters) = self.bidi_clusters() else {
+        self.selection_spans_with(None, start, end)
+    }
+
+    /// [`Self::selection_spans`], told the line's text. (KAFZOON Studio patch.)
+    pub fn selection_spans_with(
+        &self,
+        text: Option<&str>,
+        start: usize,
+        end: usize,
+    ) -> Vec<(Pixels, Pixels)> {
+        let Some(clusters) = self.bidi_clusters(text) else {
             return vec![(self.x_for_index(start), self.x_for_index(end))];
         };
         let mut spans: Vec<(Pixels, Pixels)> = Vec::new();

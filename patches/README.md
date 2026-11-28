@@ -12,6 +12,9 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph
   keep the original code path).
 - New `selection_spans(start, end)`: one x span per visual stretch of a logical range.
+- `ShapedLine` passes its text (`x_for_index_with` etc.): each cluster's direction comes from its
+  own letter when it is a strong one, so a lone Arabic letter gets its caret on the left (with
+  the layout alone a single glyph has no neighbour to tell its direction).
 - Wrapping: a right-to-left paragraph (`is_rtl_paragraph`: its leftmost glyph comes later in the
   text than its rightmost) is wrapped from the right edge, breaking at spaces
   (`compute_wrap_boundaries_rtl`), and `paint_line` / `paint_line_background` draw its chunks
@@ -37,6 +40,7 @@ of the alef. The y offset is negated when the glyphs are read from CoreText.
   inputs do not use it (they wrap on their own).
 - At a boundary between an Arabic and a Latin run the caret direction is decided by the
   neighbouring letters, not by a full bidi map; arrows can pause or jump there.
-- Field alignment (right when the first strong letter is RTL) is done by the app, not the library:
-  `Input` takes it from the element style (see `crates/spike/src/main.rs`).
+- Field alignment (right when the first strong letter is RTL; while there is no letter, the
+  direction of the chosen keyboard) is done by the app, not the library: `Input` takes it from
+  the element style (`crates/app/src/inbox.rs`, `answer_box`; keyboard: `crates/app/src/keyboard.rs`).
 - Only checked by hand on macOS and by one unit test; no automated tests for the layout part.
