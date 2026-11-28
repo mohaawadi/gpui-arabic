@@ -1,7 +1,8 @@
 # Arabic / RTL fixes for GPUI
 
-Local copies of `gpui-pre` 0.3.14 (Zed's GPUI) and `gpui-base` 0.11.0 (GPUI Kit's input) live in
-`vendor/` and replace the crates.io versions through `[patch.crates-io]` in `Cargo.toml`.
+Local copies of `gpui-pre` 0.3.14 (Zed's GPUI), `gpui-pre-apple` 0.3.14 (its macOS text system)
+and `gpui-base` 0.11.0 (GPUI Kit's input) live in `vendor/` and replace the crates.io versions
+through `[patch.crates-io]` in `Cargo.toml`.
 Both are Apache-2.0 (`vendor/*/LICENSE-APACHE`). The `.patch` files here are the differences
 against the published crates (`diff -ruN`), so they can be reviewed or sent upstream.
 
@@ -15,6 +16,11 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
   text than its rightmost) is wrapped from the right edge, breaking at spaces
   (`compute_wrap_boundaries_rtl`), and `paint_line` / `paint_line_background` draw its chunks
   bottom up. Before, the left-to-right scan put the END of an Arabic text on the first line.
+
+## gpui-pre-apple.patch (1 file: `src/text_system.rs`)
+CoreText's glyph y offsets grow upward, GPUI's screen y downward; the offset was copied as it
+is, so a mark the font raises was drawn that much lower: tanween over an alef sat in the middle
+of the alef. The y offset is negated when the glyphs are read from CoreText.
 
 ## gpui-base.patch (6 files)
 - `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
