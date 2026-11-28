@@ -1,0 +1,29 @@
+# Arabic / RTL fixes for GPUI
+
+Local copies of `gpui-pre` 0.3.14 (Zed's GPUI) and `gpui-base` 0.11.0 (GPUI Kit's input) live in
+`vendor/` and replace the crates.io versions through `[patch.crates-io]` in `Cargo.toml`.
+Both are Apache-2.0 (`vendor/*/LICENSE-APACHE`). The `.patch` files here are the differences
+against the published crates (`diff -ruN`), so they can be reviewed or sent upstream.
+
+## gpui-pre.patch (1 file: `src/text_system/line_layout.rs`)
+CoreText gives glyphs in visual order; inside a right-to-left run the byte index falls as x grows.
+`LineLayout` assumed the opposite, so clicks, the caret and the selection were wrong in Arabic.
+- `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph
+  keep the original code path).
+- New `selection_spans(start, end)`: one x span per visual stretch of a logical range.
+
+## gpui-base.patch (6 files)
+- `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
+  word characters (before, each letter was its own "word": double-click picked one letter).
+  Arabic punctuation stays outside words. Unit test: `arabic_tests`.
+- `input/base/element.rs`, `inline_line.rs`: the selection is painted as one rectangle per visual
+  span (it was one rectangle from the start's x to the end's x, wrong when start is right of end).
+- `input/base/selection.rs`, `movement.rs`: Left/Right (also with word and Shift) mirror by the
+  direction of the text at the caret, not only by the global layout direction.
+
+## Not done
+- At a boundary between an Arabic and a Latin run the caret direction is decided by the
+  neighbouring letters, not by a full bidi map; arrows can pause or jump there.
+- Field alignment (right when the first strong letter is RTL) is done by the app, not the library:
+  `Input` takes it from the element style (see `crates/spike/src/main.rs`).
+- Only checked by hand on macOS and by one unit test; no automated tests for the layout part.

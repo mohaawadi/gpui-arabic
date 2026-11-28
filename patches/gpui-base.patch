@@ -1,0 +1,220 @@
+diff -ruN --exclude=target a/gpui-base/src/input/base/element.rs b/gpui-base/src/input/base/element.rs
+--- a/gpui-base/src/input/base/element.rs	2006-07-24 03:21:28
++++ b/gpui-base/src/input/base/element.rs	2026-11-29 00:06:31
+@@ -1364,19 +1364,31 @@
+                 let newline = is_last && range.start <= end && range.end > end;
+                 if start_ix < end_ix || newline {
+                     let row_x = line.row_x(row, last_layout.content_width);
+-                    let left = row_x + shaped.x_for_index(start_ix.min(end) - offset);
+-                    let right = row_x
+-                        + if newline {
+-                            shaped.width + last_layout.space_width
+-                        } else {
+-                            shaped.x_for_index(end_ix - offset)
+-                        };
+-                    corners.push(Corners {
+-                        top_left: point(left, y),
+-                        top_right: point(right, y),
+-                        bottom_left: point(left, y + last_layout.line_height),
+-                        bottom_right: point(right, y + last_layout.line_height),
+-                    });
++                    let from = start_ix.min(end) - offset;
++                    let mut spans = if start_ix < end_ix {
++                        shaped.selection_spans(from, end_ix - offset)
++                    } else {
++                        let x = shaped.x_for_index(from);
++                        vec![(x, x)]
++                    };
++                    if newline {
++                        // The selected newline is one space-wide cell after the last glyph.
++                        match spans.last_mut() {
++                            Some(last) if last.1 == shaped.width => {
++                                last.1 = shaped.width + last_layout.space_width
++                            }
++                            _ => spans.push((shaped.width, shaped.width + last_layout.space_width)),
++                        }
++                    }
++                    for (x0, x1) in spans {
++                        let (left, right) = (row_x + x0.min(x1), row_x + x0.max(x1));
++                        corners.push(Corners {
++                            top_left: point(left, y),
++                            top_right: point(right, y),
++                            bottom_left: point(left, y + last_layout.line_height),
++                            bottom_right: point(right, y + last_layout.line_height),
++                        });
++                    }
+                 }
+                 offset = end;
+                 row_offset += 1;
+diff -ruN --exclude=target a/gpui-base/src/input/base/movement.rs b/gpui-base/src/input/base/movement.rs
+--- a/gpui-base/src/input/base/movement.rs	2006-07-24 03:21:28
++++ b/gpui-base/src/input/base/movement.rs	2026-11-29 00:12:10
+@@ -294,7 +294,12 @@
+     /// reads from the right, so Right moves back toward its start. Source code
+     /// stays left to right in any layout direction.
+     pub(super) fn arrows_mirrored(&self, cx: &App) -> bool {
+-        crate::LayoutDirection::global(cx).is_rtl() && !self.is_code_editor()
++        if self.is_code_editor() {
++            return false;
++        }
++        // KAFZOON Studio patch: the text under the caret decides, so Arabic text is mirrored
++        // and English text is not, in the same field, whatever the layout direction.
++        crate::LayoutDirection::global(cx).is_rtl() || self.cursor_in_rtl_run()
+     }
+ 
+     pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
+diff -ruN --exclude=target a/gpui-base/src/input/base/selection.rs b/gpui-base/src/input/base/selection.rs
+--- a/gpui-base/src/input/base/selection.rs	2006-07-24 03:21:28
++++ b/gpui-base/src/input/base/selection.rs	2026-11-29 00:12:10
+@@ -19,6 +19,35 @@
+ }
+ 
+ impl<M: InputModeKind> InputBaseState<M> {
++    /// Whether the caret sits in a right-to-left run: the strong letter right after it, or
++    /// else right before it, or else the first strong letter of its paragraph. Left and
++    /// Right arrows travel the other way there. (KAFZOON Studio patch.)
++    pub(super) fn cursor_in_rtl_run(&self) -> bool {
++        use crate::text_boundary::{Strength, char_strength};
++        let offset = self.text.clip_offset(self.cursor(), Bias::Left);
++        let decide = |c: char| match char_strength(c) {
++            Strength::Rtl => Some(true),
++            Strength::Ltr => Some(false),
++            Strength::Neutral => None,
++        };
++        if let Some(rtl) = self.text.char_at(offset).and_then(decide) {
++            return rtl;
++        }
++        if let Some(rtl) = self.text.chars_at(offset).reversed().next().and_then(decide) {
++            return rtl;
++        }
++        let line_start = TextSelector::line_range(&self.text, offset).start;
++        for c in self.text.chars_at(line_start).take(256) {
++            if c == '\n' {
++                break;
++            }
++            if let Some(rtl) = decide(c) {
++                return rtl;
++            }
++        }
++        false
++    }
++
+     /// Select the word at the given offset on double-click.
+     ///
+     /// The offset is the UTF-8 offset.
+diff -ruN --exclude=target a/gpui-base/src/input/editor/display_map/inline_line.rs b/gpui-base/src/input/editor/display_map/inline_line.rs
+--- a/gpui-base/src/input/editor/display_map/inline_line.rs	2006-07-24 03:21:28
++++ b/gpui-base/src/input/editor/display_map/inline_line.rs	2026-11-29 00:06:31
+@@ -72,6 +72,13 @@
+             }
+         }
+     }
++    /// The visual x spans covered by the byte range `start..end` (see `LineLayout::selection_spans`).
++    pub(crate) fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
++        match &self.content {
++            Content::Text(line) => line.selection_spans(start, end),
++            Content::Inline(_) => vec![(self.x_for_index(start), self.x_for_index(end))],
++        }
++    }
+     pub(crate) fn closest_index_for_x(&self, x: Pixels) -> usize {
+         match &self.content {
+             Content::Text(line) => line.closest_index_for_x(x),
+diff -ruN --exclude=target a/gpui-base/src/text/selection.rs b/gpui-base/src/text/selection.rs
+--- a/gpui-base/src/text/selection.rs	2006-07-24 03:21:28
++++ b/gpui-base/src/text/selection.rs	2026-11-29 00:08:16
+@@ -26,6 +26,8 @@
+         // Vietnamese
+         || matches!(c, '\u{1E00}'..='\u{1EFF}')
+         || matches!(c, '\u{0300}'..='\u{036F}')
++        // Arabic, Hebrew (KAFZOON Studio patch)
++        || crate::text_boundary::is_rtl_word_char(c)
+ }
+ 
+ impl From<char> for CharType {
+diff -ruN --exclude=target a/gpui-base/src/text_boundary.rs b/gpui-base/src/text_boundary.rs
+--- a/gpui-base/src/text_boundary.rs	2006-07-24 03:21:28
++++ b/gpui-base/src/text_boundary.rs	2026-11-29 00:12:10
+@@ -1,5 +1,45 @@
+ use std::ops::Range;
+ 
++/// Letters, marks and digits of the right-to-left scripts (Arabic with its vowel marks, Hebrew),
++/// which belong inside words. Arabic punctuation (، ؛ ؟) is left out. (KAFZOON Studio patch:
++/// without it each Arabic letter counted as its own "word".)
++pub(crate) fn is_rtl_word_char(c: char) -> bool {
++    matches!(
++        c,
++        '\u{0590}'..='\u{05FF}'
++            | '\u{0610}'..='\u{061A}'
++            | '\u{0620}'..='\u{0669}'
++            | '\u{066E}'..='\u{06D3}'
++            | '\u{06D5}'..='\u{06FF}'
++            | '\u{0750}'..='\u{077F}'
++            | '\u{08A0}'..='\u{08FF}'
++            | '\u{FB1D}'..='\u{FDFF}'
++            | '\u{FE70}'..='\u{FEFF}'
++    )
++}
++
++/// Direction of a character for deciding which way the caret travels (UAX #9 strength).
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub(crate) enum Strength {
++    Rtl,
++    Ltr,
++    Neutral,
++}
++
++/// Letters of right-to-left scripts are strong RTL, other letters strong LTR; digits,
++/// spaces, punctuation and emoji are neutral. (KAFZOON Studio patch.)
++pub(crate) fn char_strength(c: char) -> Strength {
++    if matches!(c, '\u{0660}'..='\u{0669}') {
++        Strength::Neutral // Arabic-Indic digits
++    } else if is_rtl_word_char(c) {
++        Strength::Rtl
++    } else if c.is_alphabetic() {
++        Strength::Ltr
++    } else {
++        Strength::Neutral
++    }
++}
++
+ #[derive(Clone, Copy)]
+ enum CharacterKind {
+     Word,
+@@ -12,6 +52,7 @@
+     fn from(character: char) -> Self {
+         if character == '_'
+             || character.is_ascii_alphanumeric()
++            || is_rtl_word_char(character)
+             || matches!(character, '\u{00C0}'..='\u{024F}' | '\u{0400}'..='\u{04FF}' | '\u{1E00}'..='\u{1EFF}' | '\u{0300}'..='\u{036F}')
+         {
+             Self::Word
+@@ -79,4 +120,29 @@
+         offset -= 1;
+     }
+     offset
++}
++
++#[cfg(test)]
++mod arabic_tests {
++    use super::word_range_at;
++
++    #[test]
++    fn arabic_word_is_selected_whole_with_marks() {
++        let text = "مرحبا! كيف أحمّل لعبة قفزون على iPhone؟";
++        let word = |at: &str| {
++            let i = text.find(at).unwrap();
++            let r = word_range_at(text, i).unwrap();
++            text[r].to_string()
++        };
++        assert_eq!(word("مرحبا"), "مرحبا");
++        assert_eq!(word("أحمّل"), "أحمّل");
++        assert_eq!(word("قفزون"), "قفزون");
++        assert_eq!(word("iPhone"), "iPhone");
++        // Mid-word, and on the shadda itself.
++        let mid = text.find("أحمّل").unwrap() + "أحم".len();
++        assert_eq!(&text[word_range_at(text, mid).unwrap()], "أحمّل");
++        // The Arabic question mark is punctuation, not part of the word before it.
++        let q = text.find('؟').unwrap();
++        assert_eq!(&text[word_range_at(text, q).unwrap()], "؟");
++    }
+ }

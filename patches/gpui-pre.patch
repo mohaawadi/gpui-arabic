@@ -1,0 +1,163 @@
+diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/src/text_system/line_layout.rs
+--- a/gpui-pre/src/text_system/line_layout.rs	2006-07-24 03:21:28
++++ b/gpui-pre/src/text_system/line_layout.rs	2026-11-29 00:06:31
+@@ -57,6 +57,15 @@
+     pub is_emoji: bool,
+ }
+ 
++/// One shaped cluster of a line, see [`LineLayout::bidi_clusters`].
++struct BidiCluster {
++    start_ix: usize,
++    end_ix: usize,
++    x0: Pixels,
++    x1: Pixels,
++    rtl: bool,
++}
++
+ impl LineLayout {
+     /// The index for the character at the given x coordinate
+     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
+@@ -77,6 +86,9 @@
+     /// closest_index_for_x returns the character boundary closest to the given x coordinate
+     /// (e.g. to handle aligning up/down arrow keys)
+     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
++        if let Some(clusters) = self.bidi_clusters() {
++            return Self::closest_index_in_clusters(&clusters, x);
++        }
+         let mut prev_index = 0;
+         let mut prev_x = px(0.);
+ 
+@@ -107,6 +119,11 @@
+ 
+     /// The x position of the character at the given index
+     pub fn x_for_index(&self, index: usize) -> Pixels {
++        if let Some(clusters) = self.bidi_clusters() {
++            if let Some(x) = Self::x_in_clusters(&clusters, index) {
++                return x;
++            }
++        }
+         for run in &self.runs {
+             for glyph in &run.glyphs {
+                 if glyph.index >= index {
+@@ -115,6 +132,121 @@
+             }
+         }
+         self.width
++    }
++
++
++    /// Glyph clusters in visual (left to right) order, with each one's logical byte range and
++    /// direction. Returns `None` when no glyph runs right to left, so left-to-right lines keep
++    /// the plain code paths above.
++    ///
++    /// CoreText hands glyphs over in visual order, and inside a right-to-left run the byte
++    /// index of the glyphs decreases as x grows. A glyph's width is the distance to the next
++    /// glyph in visual order. (KAFZOON Studio patch, for Arabic caret and selection.)
++    fn bidi_clusters(&self) -> Option<Vec<BidiCluster>> {
++        let mut glyphs = self.runs.iter().flat_map(|run| run.glyphs.iter());
++        let mut prev = glyphs.next()?.index;
++        let mut has_rtl = false;
++        for glyph in glyphs {
++            if glyph.index < prev {
++                has_rtl = true;
++                break;
++            }
++            prev = glyph.index;
++        }
++        if !has_rtl {
++            return None;
++        }
++
++        // One cluster per run of glyphs that share a byte index.
++        let mut clusters: Vec<BidiCluster> = Vec::new();
++        for glyph in self.runs.iter().flat_map(|run| run.glyphs.iter()) {
++            match clusters.last_mut() {
++                Some(last) if last.start_ix == glyph.index => {}
++                _ => clusters.push(BidiCluster {
++                    start_ix: glyph.index,
++                    end_ix: glyph.index,
++                    x0: glyph.position.x,
++                    x1: glyph.position.x,
++                    rtl: false,
++                }),
++            }
++        }
++        let count = clusters.len();
++        for i in 0..count {
++            clusters[i].x1 = if i + 1 < count {
++                clusters[i + 1].x0
++            } else {
++                self.width
++            };
++        }
++        // Direction from the neighbours in visual order.
++        for i in 0..count {
++            let here = clusters[i].start_ix;
++            let next_smaller = i + 1 < count && clusters[i + 1].start_ix < here;
++            let prev_larger = i > 0 && clusters[i - 1].start_ix > here;
++            clusters[i].rtl = next_smaller || prev_larger;
++        }
++        // A cluster ends where the next one, in logical order, begins.
++        let mut starts: Vec<usize> = clusters.iter().map(|c| c.start_ix).collect();
++        starts.sort_unstable();
++        starts.dedup();
++        for cluster in clusters.iter_mut() {
++            let pos = starts.partition_point(|&s| s <= cluster.start_ix);
++            cluster.end_ix = starts.get(pos).copied().unwrap_or(self.len);
++        }
++        Some(clusters)
++    }
++
++    /// The x of the caret at byte `index`: the edge of the cluster it sits before, or else of
++    /// the one it sits after. `None` when the index is inside a cluster.
++    fn x_in_clusters(clusters: &[BidiCluster], index: usize) -> Option<Pixels> {
++        if let Some(c) = clusters.iter().find(|c| c.start_ix == index) {
++            return Some(if c.rtl { c.x1 } else { c.x0 });
++        }
++        if let Some(c) = clusters.iter().find(|c| c.end_ix == index) {
++            return Some(if c.rtl { c.x0 } else { c.x1 });
++        }
++        None
++    }
++
++    /// The caret position (byte index) nearest to `x`.
++    fn closest_index_in_clusters(clusters: &[BidiCluster], x: Pixels) -> usize {
++        for c in clusters {
++            if x < c.x1 {
++                let left_half = x < (c.x0 + c.x1) / 2.;
++                // The left half of an LTR cluster is closest to its start; of an RTL one, its end.
++                return if left_half != c.rtl { c.start_ix } else { c.end_ix };
++            }
++        }
++        match clusters.last() {
++            Some(c) if c.rtl => c.start_ix,
++            Some(c) => c.end_ix,
++            None => 0,
++        }
++    }
++
++
++    /// The x spans, in visual order, that the byte range `start..end` covers on this line.
++    ///
++    /// A left-to-right line has one span. In a line with right-to-left runs the range can
++    /// cover several separate stretches, and each one is returned on its own, so a
++    /// selection is painted exactly where its characters are. (KAFZOON Studio patch.)
++    pub fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
++        let Some(clusters) = self.bidi_clusters() else {
++            return vec![(self.x_for_index(start), self.x_for_index(end))];
++        };
++        let mut spans: Vec<(Pixels, Pixels)> = Vec::new();
++        for c in clusters.iter().filter(|c| c.start_ix >= start && c.start_ix < end) {
++            match spans.last_mut() {
++                Some(last) if last.1 == c.x0 => last.1 = c.x1,
++                _ => spans.push((c.x0, c.x1)),
++            }
++        }
++        if spans.is_empty() {
++            let x = self.x_for_index(start);
++            spans.push((x, x));
++        }
++        spans
+     }
+ 
+     /// The corresponding Font at the given index
