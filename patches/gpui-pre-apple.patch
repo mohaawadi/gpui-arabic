@@ -1,7 +1,7 @@
 diff -ruN --exclude=target a/gpui-pre-apple/src/text_system.rs b/gpui-pre-apple/src/text_system.rs
 --- a/gpui-pre-apple/src/text_system.rs	2006-07-24 03:21:28
-+++ b/gpui-pre-apple/src/text_system.rs	2026-11-29 00:38:37
-@@ -625,7 +625,9 @@
++++ b/gpui-pre-apple/src/text_system.rs	2026-11-29 00:50:12
+@@ -625,10 +625,26 @@
                  ix_converter.advance_to_utf16_ix(glyph_utf16_ix);
                  glyphs.push(ShapedGlyph {
                      id: GlyphId(glyph_id as u32),
@@ -12,3 +12,20 @@ diff -ruN --exclude=target a/gpui-pre-apple/src/text_system.rs b/gpui-pre-apple/
                      index: ix_converter.utf8_ix,
                      is_emoji: self.is_emoji(font_id),
                  });
++            }
++        }
++        // In a right-to-left line CoreText hangs trailing spaces left of the origin (negative
++        // x) while counting them in the width; GPUI lays glyphs out from x = 0, so a typed
++        // space showed as a gap on the right of Arabic text. Start the line at 0.
++        // (KAFZOON Studio patch.)
++        let min_x = runs
++            .iter()
++            .flat_map(|run| run.glyphs.iter())
++            .map(|glyph| glyph.position.x)
++            .fold(px(0.), |min, x| if x < min { x } else { min });
++        if min_x < px(0.) {
++            for glyph in runs.iter_mut().flat_map(|run| run.glyphs.iter_mut()) {
++                glyph.position.x -= min_x;
+             }
+         }
+         let typographic_bounds = line.get_typographic_bounds();

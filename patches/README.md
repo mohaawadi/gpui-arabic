@@ -25,6 +25,10 @@ CoreText's glyph y offsets grow upward, GPUI's screen y downward; the offset was
 is, so a mark the font raises was drawn that much lower: tanween over an alef sat in the middle
 of the alef. The y offset is negated when the glyphs are read from CoreText.
 
+Also: in a right-to-left line CoreText hangs trailing spaces left of the origin (negative x)
+while counting them in the width; GPUI lays glyphs out from x = 0, so a typed space showed as a
+gap on the right of Arabic text (and the text jumped left). The line is shifted to start at 0.
+
 ## gpui-base.patch (6 files)
 - `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
   word characters (before, each letter was its own "word": double-click picked one letter).

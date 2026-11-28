@@ -633,6 +633,20 @@ impl AppleTextSystemState {
                 });
             }
         }
+        // In a right-to-left line CoreText hangs trailing spaces left of the origin (negative
+        // x) while counting them in the width; GPUI lays glyphs out from x = 0, so a typed
+        // space showed as a gap on the right of Arabic text. Start the line at 0.
+        // (KAFZOON Studio patch.)
+        let min_x = runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter())
+            .map(|glyph| glyph.position.x)
+            .fold(px(0.), |min, x| if x < min { x } else { min });
+        if min_x < px(0.) {
+            for glyph in runs.iter_mut().flat_map(|run| run.glyphs.iter_mut()) {
+                glyph.position.x -= min_x;
+            }
+        }
         let typographic_bounds = line.get_typographic_bounds();
         LineLayout {
             runs,
