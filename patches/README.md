@@ -23,6 +23,9 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
   (`compute_wrap_boundaries_rtl`), and `paint_line` / `paint_line_background` draw its chunks
   bottom up. Before, the left-to-right scan put the END of an Arabic text on the first line.
 
+- `Window::draw_and_present` (window.rs): draw and show a frame now, for automated UI checks
+  (macOS sends no frames to a window behind others).
+
 ## gpui-pre-apple.patch (1 file: `src/text_system.rs`)
 CoreText's glyph y offsets grow upward, GPUI's screen y downward; the offset was copied as it
 is, so a mark the font raises was drawn that much lower: tanween over an alef sat in the middle

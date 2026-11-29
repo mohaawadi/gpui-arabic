@@ -412,3 +412,21 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
          let mut boundaries = SmallVec::new();
          let mut current_segment: Option<Range<usize>> = None;
          let mut last_candidate_ix = None;
+diff -ruN --exclude=target a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
+--- a/gpui-pre/src/window.rs	2006-07-24 03:21:28
++++ b/gpui-pre/src/window.rs	2026-11-29 01:42:39
+@@ -4032,6 +4032,14 @@
+         profiling::finish_frame!();
+     }
+ 
++    /// Draws a frame and presents it now. For automated UI checks: macOS sends no frames to a
++    /// window behind others, so a picture of it would show an old state. (KAFZOON Studio
++    /// patch.)
++    pub fn draw_and_present(&mut self, cx: &mut App) {
++        self.draw(cx).clear(cx);
++        self.present();
++    }
++
+     /// Presents the most recently drawn frame if it hasn't been presented yet.
+     #[cfg(all(test, feature = "profiler"))]
+     pub fn present_if_needed(&mut self) {

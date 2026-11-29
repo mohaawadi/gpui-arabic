@@ -4032,6 +4032,14 @@ impl Window {
         profiling::finish_frame!();
     }
 
+    /// Draws a frame and presents it now. For automated UI checks: macOS sends no frames to a
+    /// window behind others, so a picture of it would show an old state. (KAFZOON Studio
+    /// patch.)
+    pub fn draw_and_present(&mut self, cx: &mut App) {
+        self.draw(cx).clear(cx);
+        self.present();
+    }
+
     /// Presents the most recently drawn frame if it hasn't been presented yet.
     #[cfg(all(test, feature = "profiler"))]
     pub fn present_if_needed(&mut self) {
