@@ -63,6 +63,29 @@ fn is_rtl_letter(c: char) -> bool {
         && matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 
+/// A combining mark drawn over or under its letter: Arabic harakat, tanween, shadda, sukun,
+/// superscript alef, Quranic marks; Hebrew points; generic combining diacritics.
+fn is_combining_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{0591}'..='\u{05BD}'
+            | '\u{05BF}'
+            | '\u{05C1}'..='\u{05C2}'
+            | '\u{05C4}'..='\u{05C5}'
+            | '\u{05C7}'
+            | '\u{0610}'..='\u{061A}'
+            | '\u{064B}'..='\u{065F}'
+            | '\u{0670}'
+            | '\u{06D6}'..='\u{06DC}'
+            | '\u{06DF}'..='\u{06E4}'
+            | '\u{06E7}'..='\u{06E8}'
+            | '\u{06EA}'..='\u{06ED}'
+            | '\u{08D3}'..='\u{08E1}'
+            | '\u{08E3}'..='\u{08FF}'
+    )
+}
+
 /// `Some(true)` for a right-to-left letter, `Some(false)` for any other letter, `None` for
 /// digits, spaces, punctuation and emoji (they take their neighbours' direction).
 fn strong_direction(c: char) -> Option<bool> {
@@ -188,9 +211,18 @@ impl LineLayout {
             return None;
         }
 
-        // One cluster per run of glyphs that share a byte index.
+        // One cluster per run of glyphs that share a byte index. A combining mark (shadda,
+        // tanween, ...) belongs to its letter's cluster: its glyph is drawn over the letter
+        // and is no place for the caret.
         let mut clusters: Vec<BidiCluster> = Vec::new();
         for glyph in self.runs.iter().flat_map(|run| run.glyphs.iter()) {
+            let is_mark = text
+                .and_then(|t| t.get(glyph.index..))
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(is_combining_mark);
+            if is_mark {
+                continue;
+            }
             match clusters.last_mut() {
                 Some(last) if last.start_ix == glyph.index => {}
                 _ => clusters.push(BidiCluster {
@@ -241,7 +273,8 @@ impl LineLayout {
         if let Some(c) = clusters.iter().find(|c| c.start_ix == index) {
             return Some(if c.rtl { c.x1 } else { c.x0 });
         }
-        if let Some(c) = clusters.iter().find(|c| c.end_ix == index) {
+        // At a cluster's end, or inside it (between a letter and its marks): its trailing edge.
+        if let Some(c) = clusters.iter().find(|c| c.start_ix < index && index <= c.end_ix) {
             return Some(if c.rtl { c.x0 } else { c.x1 });
         }
         None

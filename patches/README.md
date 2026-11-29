@@ -12,6 +12,9 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph
   keep the original code path).
 - New `selection_spans(start, end)`: one x span per visual stretch of a logical range.
+- Combining marks (shadda, tanween, harakat, Hebrew points) belong to their letter's cluster:
+  no caret position between a letter and its mark (measured: the caret after «مّ» sat 2 px
+  inside the meem).
 - `ShapedLine` passes its text (`x_for_index_with` etc.): each cluster's direction comes from its
   own letter when it is a strong one, so a lone Arabic letter gets its caret on the left (with
   the layout alone a single glyph has no neighbour to tell its direction).
