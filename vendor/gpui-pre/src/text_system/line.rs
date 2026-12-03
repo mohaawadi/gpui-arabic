@@ -56,6 +56,22 @@ impl ShapedLine {
         self.layout.x_for_index_with(Some(&self.text), index)
     }
 
+    /// [`Self::x_for_index`] with the caret's side at a direction boundary, see
+    /// [`LineLayout::x_for_index_affinity`].
+    pub fn x_for_index_affinity(&self, index: usize, upstream: Option<bool>) -> Pixels {
+        self.layout.x_for_index_affinity(Some(&self.text), index, upstream)
+    }
+
+    /// The caret stop next to the caret on screen, see [`LineLayout::visual_neighbor`].
+    pub fn visual_neighbor(
+        &self,
+        index: usize,
+        upstream: Option<bool>,
+        to_right: bool,
+    ) -> Option<Option<(usize, bool)>> {
+        self.layout.visual_neighbor(Some(&self.text), index, upstream, to_right)
+    }
+
     /// The caret position nearest to `x`, knowing the text's directions.
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
         self.layout.closest_index_for_x_with(Some(&self.text), x)

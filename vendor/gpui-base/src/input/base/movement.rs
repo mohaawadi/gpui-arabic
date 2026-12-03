@@ -302,7 +302,82 @@ impl<M: InputModeKind> InputBaseState<M> {
         crate::LayoutDirection::global(cx).is_rtl() || self.cursor_in_rtl_run()
     }
 
+    /// Moves a lone caret one cluster left or right on screen, in a line with right-to-left
+    /// text. Returns false where that does not apply (no right-to-left text, a selection,
+    /// several carets, a code editor, the end of the row): the logical move runs then.
+    /// (KAFZOON Studio patch: logical arrows jumped across, or got stuck at, the edges of an
+    /// English word inside Arabic text.)
+    fn move_visually(
+        &mut self,
+        to_right: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::input::display_map::VisualStep;
+        if self.is_code_editor()
+            || self.masked
+            || !self.selections.is_single()
+            || !self.active_selection().is_empty()
+        {
+            return false;
+        }
+        let cursor = self.cursor();
+        let Some(last_layout) = self.last_layout.as_ref() else {
+            return false;
+        };
+        let row = self.text.offset_to_point(cursor).row;
+        let Some(vi) = last_layout.visible_buffer_lines.iter().position(|&l| l == row) else {
+            return false;
+        };
+        let line_start = last_layout.visible_line_byte_offsets[vi];
+        let Some(step) = last_layout.lines[vi].visual_neighbor(
+            cursor - line_start,
+            self.cursor_line_end_affinity,
+            self.bidi_affinity_at(cursor),
+            to_right,
+        ) else {
+            return false;
+        };
+        match step {
+            VisualStep::Move(local, upstream) => {
+                self.move_to(line_start + local, None, cx);
+                self.cursor_bidi_affinity = Some((self.cursor(), upstream));
+            }
+            // At the end of the row: on to the next row in reading order, or stay.
+            VisualStep::Edge { row_start, row_end, first_row, last_row, para_rtl } => {
+                let (row_start, row_end) = (line_start + row_start, line_start + row_end);
+                let reading_forward = to_right != para_rtl;
+                if reading_forward {
+                    if row_end >= self.text.len() {
+                        cx.propagate();
+                    } else if last_row {
+                        // Past the paragraph's newline: the start of the next line.
+                        self.move_to(row_end, None, cx);
+                        self.move_forward(window, cx);
+                    } else {
+                        // The start of the next wrapped row.
+                        self.move_to(row_end, None, cx);
+                    }
+                } else if row_start == 0 {
+                    cx.propagate();
+                } else if first_row {
+                    // Before the previous line's newline: the end of that line.
+                    self.move_to(row_start, None, cx);
+                    self.move_backward(window, cx);
+                } else {
+                    // The end of the previous wrapped row.
+                    self.move_to_with_affinity(row_start, None, true, cx);
+                }
+                self.cursor_bidi_affinity = None;
+            }
+        }
+        true
+    }
+
     pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.move_visually(false, window, cx) {
+            return;
+        }
         if self.arrows_mirrored(cx) {
             self.move_forward(window, cx);
         } else {
@@ -311,6 +386,9 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     pub(super) fn right(&mut self, _: &MoveRight, window: &mut Window, cx: &mut Context<Self>) {
+        if self.move_visually(true, window, cx) {
+            return;
+        }
         if self.arrows_mirrored(cx) {
             self.move_backward(window, cx);
         } else {
@@ -343,6 +421,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             window,
             cx,
         );
+        // Moving back over a character: the caret sits before it. (KAFZOON Studio patch.)
+        self.cursor_bidi_affinity = Some((self.cursor(), false));
     }
 
     /// Moves every caret one character toward the end of the text.
@@ -370,6 +450,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             window,
             cx,
         );
+        // Moving forward over a character: the caret sits after it. (KAFZOON Studio patch.)
+        self.cursor_bidi_affinity = Some((self.cursor(), true));
     }
 
     pub(super) fn up(&mut self, action: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {

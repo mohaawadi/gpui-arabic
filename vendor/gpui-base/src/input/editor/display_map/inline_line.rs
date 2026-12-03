@@ -72,6 +72,27 @@ impl InputLine {
             }
         }
     }
+    /// [`Self::x_for_index`] with the caret's side at a direction boundary
+    /// (see `LineLayout::x_for_index_affinity`). (KAFZOON Studio patch.)
+    pub(crate) fn x_for_index_affinity(&self, ix: usize, upstream: Option<bool>) -> Pixels {
+        match (&self.content, upstream) {
+            (Content::Text(line), Some(_)) => line.x_for_index_affinity(ix, upstream),
+            _ => self.x_for_index(ix),
+        }
+    }
+    /// The caret stop next to `ix` on screen (see `LineLayout::visual_neighbor`). (KAFZOON
+    /// Studio patch.)
+    pub(crate) fn visual_neighbor(
+        &self,
+        ix: usize,
+        upstream: Option<bool>,
+        to_right: bool,
+    ) -> Option<Option<(usize, bool)>> {
+        match &self.content {
+            Content::Text(line) => line.visual_neighbor(ix, upstream, to_right),
+            Content::Inline(_) => None,
+        }
+    }
     /// The visual x spans covered by the byte range `start..end` (see `LineLayout::selection_spans`).
     pub(crate) fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
         match &self.content {

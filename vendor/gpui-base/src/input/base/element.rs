@@ -1171,12 +1171,14 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
         // stays unscrolled, so `y` is relative to the top of `bounds`).
         let visible_buffer_lines = &last_layout.visible_buffer_lines;
         let caret_for = |row: usize, offset: usize, affinity: bool| -> Point<Pixels> {
+            // The caret's side at a direction boundary (KAFZOON Studio patch).
+            let bidi = if offset == state.cursor() { state.bidi_affinity_at(offset) } else { None };
             let line_first_display_row = state.display_map.buffer_line_to_display_row(row);
             if let Some(vi) = visible_buffer_lines.iter().position(|&bl| bl == row) {
                 let line = &lines[vi];
                 let line_start = last_layout.visible_line_byte_offsets[vi];
                 let local = offset.saturating_sub(line_start);
-                if let Some(pos) = line.position_for_index(local, last_layout, affinity) {
+                if let Some(pos) = line.position_for_index_bidi(local, last_layout, affinity, bidi) {
                     let sub_row = if f32::from(line_height) > 0.0 {
                         (f32::from(pos.y) / f32::from(line_height)).round() as usize
                     } else {

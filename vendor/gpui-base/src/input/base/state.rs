@@ -525,6 +525,11 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) show_whitespaces: bool,
     /// This flag tells the renderer to prefer the end of the current visual line.
     pub(crate) cursor_line_end_affinity: bool,
+    /// Where a right-to-left run meets a left-to-right one, the active caret's side: `(offset,
+    /// true)` with the character before `offset` (it was just typed or passed over), `false`
+    /// with the one after it. Only applies while the caret is still at `offset`. (KAFZOON
+    /// Studio patch.)
+    pub(crate) cursor_bidi_affinity: Option<(usize, bool)>,
     pub(super) pattern: Option<regex::Regex>,
     pub(super) validate: Option<Box<dyn Fn(&str, &mut App) -> bool + 'static>>,
     /// The step strategy for [`super::NumberInput`] to increment/decrement.
@@ -1084,6 +1089,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             _subscriptions,
             _pending_update: false,
             cursor_line_end_affinity: false,
+            cursor_bidi_affinity: None,
             auto_scroll: AutoScroll::default(),
         }
     }
@@ -2956,6 +2962,47 @@ impl<M: InputModeKind> InputBaseState<M> {
         } else {
             self.move_to_with_affinity(offset, None, line_end_affinity, cx)
         }
+        // The caret goes to the side that was clicked. (KAFZOON Studio patch.)
+        self.cursor_bidi_affinity = self
+            .bidi_side_for_click(self.cursor(), event.position, line_end_affinity)
+            .map(|upstream| (self.cursor(), upstream));
+    }
+
+    /// The active caret's side at a direction boundary, if it is still where it was set.
+    pub(crate) fn bidi_affinity_at(&self, offset: usize) -> Option<bool> {
+        match self.cursor_bidi_affinity {
+            Some((at, upstream)) if at == offset && !self.masked => Some(upstream),
+            _ => None,
+        }
+    }
+
+    /// Of the two places a caret at `offset` can have at a direction boundary, the one nearer
+    /// to the click: `Some(true)` for the side of the character before it. `None` when the
+    /// offset has one place only.
+    fn bidi_side_for_click(
+        &self,
+        offset: usize,
+        position: Point<Pixels>,
+        line_end_affinity: bool,
+    ) -> Option<bool> {
+        if self.masked {
+            return None;
+        }
+        let (bounds, last_layout) = (self.last_bounds.as_ref()?, self.last_layout.as_ref()?);
+        let row = self.text.offset_to_point(offset).row;
+        let vi = last_layout.visible_buffer_lines.iter().position(|&line| line == row)?;
+        let line = &last_layout.lines[vi];
+        let local = offset.saturating_sub(last_layout.visible_line_byte_offsets[vi]);
+        let x_with = |upstream| {
+            line.position_for_index_bidi(local, last_layout, line_end_affinity, Some(upstream))
+                .map(|pos| pos.x)
+        };
+        let (before, after) = (x_with(true)?, x_with(false)?);
+        if before == after {
+            return None;
+        }
+        let x = position.x - bounds.origin.x - last_layout.line_number_width;
+        Some((x - before).abs() <= (x - after).abs())
     }
 
     pub(super) fn on_mouse_up(
@@ -4954,6 +5001,10 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             }))
             .unwrap_or(self.selected_range());
         let range = self.normalize_token_range(range);
+        // The caret sticks to what was just typed. (KAFZOON Studio patch.)
+        if !new_text.is_empty() {
+            self.cursor_bidi_affinity = Some((range.start + new_text.len(), true));
+        }
 
         // Skip-over as a pure cursor move: a typed closer that already follows
         // the cursor moves past it without touching text or history, so Undo
@@ -5337,6 +5388,13 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             .offset_to_point(range.end.min(self.text.len()))
             .row;
 
+        // An empty range at the caret is the caret: same side at a direction boundary, so the
+        // input method's window opens where the caret is drawn. (KAFZOON Studio patch.)
+        let bidi = if range.is_empty() && range.start == self.cursor() {
+            self.bidi_affinity_at(range.start)
+        } else {
+            None
+        };
         for (vi, line) in last_layout.lines.iter().enumerate() {
             if start_origin.is_some() && end_origin.is_some() {
                 break;
@@ -5349,7 +5407,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             if start_origin.is_none() && buffer_line == start_row {
                 let local_offset = range.start.saturating_sub(index_offset).min(line.len());
                 let p = line
-                    .position_for_index(local_offset, last_layout, false)
+                    .position_for_index_bidi(local_offset, last_layout, false, bidi)
                     .unwrap_or_else(|| point(px(0.), px(0.)));
                 start_origin = Some(p + point(px(0.), y_offset));
             }
@@ -5357,7 +5415,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             if end_origin.is_none() && buffer_line == end_row {
                 let local_offset = range.end.saturating_sub(index_offset).min(line.len());
                 let p = line
-                    .position_for_index(local_offset, last_layout, false)
+                    .position_for_index_bidi(local_offset, last_layout, false, bidi)
                     .unwrap_or_else(|| point(px(0.), px(0.)));
                 end_origin = Some(p + point(px(0.), y_offset));
             }

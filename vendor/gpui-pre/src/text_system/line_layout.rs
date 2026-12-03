@@ -168,8 +168,22 @@ impl LineLayout {
 
     /// [`Self::x_for_index`], told the line's text. (KAFZOON Studio patch.)
     pub fn x_for_index_with(&self, text: Option<&str>, index: usize) -> Pixels {
+        self.x_for_index_affinity(text, index, None)
+    }
+
+    /// [`Self::x_for_index_with`], told which side of a direction boundary the caret belongs
+    /// to: `Some(true)` to the character before `index` (after typing it or moving forward
+    /// over it), `Some(false)` to the one after it, `None` to guess. Only matters where a
+    /// right-to-left run meets a left-to-right one: there one index has two places on screen.
+    /// (KAFZOON Studio patch.)
+    pub fn x_for_index_affinity(
+        &self,
+        text: Option<&str>,
+        index: usize,
+        upstream: Option<bool>,
+    ) -> Pixels {
         if let Some(clusters) = self.bidi_clusters(text) {
-            if let Some(x) = Self::x_in_clusters(&clusters, index) {
+            if let Some(x) = Self::x_in_clusters(&clusters, index, upstream) {
                 return x;
             }
         }
@@ -279,7 +293,11 @@ impl LineLayout {
 
     /// The x of the caret at byte `index`: the edge of the cluster it sits before, or else of
     /// the one it sits after. `None` when the index is inside a cluster.
-    fn x_in_clusters(clusters: &[BidiCluster], index: usize) -> Option<Pixels> {
+    fn x_in_clusters(
+        clusters: &[BidiCluster],
+        index: usize,
+        upstream: Option<bool>,
+    ) -> Option<Pixels> {
         let next = clusters.iter().find(|c| c.start_ix == index);
         // The cluster that ends here, or that holds the index (between a letter and its marks).
         let prev = clusters.iter().find(|c| c.start_ix < index && index <= c.end_ix);
@@ -291,6 +309,10 @@ impl LineLayout {
             // the paragraph's): before it, at its start; after it, at its end. So after typing
             // a digit or a Latin word inside Arabic text the caret stays after it.
             // (KAFZOON Studio patch.)
+            // The caret knows its side: after what was typed or passed over, or before it.
+            (Some(prev), Some(next)) if prev.rtl != next.rtl && upstream.is_some() => {
+                Some(if upstream == Some(true) { trailing(prev) } else { leading(next) })
+            }
             (Some(prev), Some(next)) if prev.rtl != next.rtl => {
                 if next.rtl != next.para_rtl { Some(leading(next)) } else { Some(trailing(prev)) }
             }
@@ -298,6 +320,39 @@ impl LineLayout {
             (Some(prev), None) => Some(trailing(prev)),
             (None, None) => None,
         }
+    }
+
+    /// The caret stop next to the caret at `index` on screen, to the right or to the left: the
+    /// far edge of the cluster the caret passes over, as `(index, upstream)` for
+    /// [`Self::x_for_index_affinity`]. `Some(None)` at the left or right end of the line;
+    /// `None` when the line has no right-to-left text (left-to-right lines keep logical
+    /// arrows). Arrow keys that move visually never jump across a run of the other
+    /// direction. (KAFZOON Studio patch.)
+    pub fn visual_neighbor(
+        &self,
+        text: Option<&str>,
+        index: usize,
+        upstream: Option<bool>,
+        to_right: bool,
+    ) -> Option<Option<(usize, bool)>> {
+        let clusters = self.bidi_clusters(text)?;
+        let Some(x) = Self::x_in_clusters(&clusters, index, upstream) else {
+            return Some(None);
+        };
+        // Clusters come in visual order; skip any that would not move the caret.
+        let eps = px(0.5);
+        Some(if to_right {
+            clusters
+                .iter()
+                .find(|c| c.x0 >= x - eps && c.x1 > x + eps)
+                .map(|c| if c.rtl { (c.start_ix, false) } else { (c.end_ix, true) })
+        } else {
+            clusters
+                .iter()
+                .rev()
+                .find(|c| c.x1 <= x + eps && c.x0 < x - eps)
+                .map(|c| if c.rtl { (c.end_ix, true) } else { (c.start_ix, false) })
+        })
     }
 
     /// The caret position (byte index) nearest to `x`.

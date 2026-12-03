@@ -20,6 +20,12 @@ digits inside Arabic text sat after the second digit; now between them.
   Before, the caret after a digit or a Latin word inside Arabic text jumped to the far side of
   the word (measured on «ولدي الصغير لديه ٢ macbook air 2 و bike 2»). Still no caret affinity,
   so Left/Right across such a boundary still jump once, as in other editors.
+- Caret affinity: `x_for_index_affinity(text, index, upstream)` takes the caret's side at such a
+  boundary (`Some(true)`: with the character before). The guess above is used only when it is
+  unknown.
+- `visual_neighbor(text, index, upstream, to_right)`: the next caret stop on screen (the far edge
+  of the cluster passed over), `Some(None)` at the end of the line, `None` for a line with no
+  right-to-left text.
 CoreText gives glyphs in visual order; inside a right-to-left run the byte index falls as x grows.
 `LineLayout` assumed the opposite, so clicks, the caret and the selection were wrong in Arabic.
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph
@@ -48,7 +54,7 @@ Also: in a right-to-left line CoreText hangs trailing spaces left of the origin 
 while counting them in the width; GPUI lays glyphs out from x = 0, so a typed space showed as a
 gap on the right of Arabic text (and the text jumped left). The line is shifted to start at 0.
 
-## gpui-base.patch (9 files)
+## gpui-base.patch
 - `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
   word characters (before, each letter was its own "word": double-click picked one letter).
   Arabic punctuation stays outside words. Unit test: `arabic_tests`.
@@ -62,13 +68,25 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   (global, default false). Before, it always started at the left, so a new line typed with the
   Arabic keyboard had its caret on the left. The app sets it from the keyboard language
   (`crates/app/src/inbox.rs`, `watch_keyboard`).
+- Caret affinity (`state.rs` `cursor_bidi_affinity`, `element.rs`, `text_wrapper.rs`
+  `position_for_index_bidi`, `inline_line.rs`): the caret remembers its side at a direction
+  boundary: after typing, with what was typed; after a click, the side clicked; after an arrow,
+  the character passed over. `bounds_for_range` at the caret uses it too (input method window).
+- Visual arrows (`movement.rs` `move_visually`, `text_wrapper.rs` `visual_neighbor`): in a line
+  with right-to-left text Left and Right move the caret one character left or right on screen.
+  Before, logical moves jumped across an English word inside Arabic text and could get stuck
+  (Right on «… و bike 2» went 39→40→39→…). At the end of a visual row the caret goes on to the
+  next row in reading order, or stays at the end of the text. Lines with no right-to-left text,
+  selections, several carets and code editors keep the logical moves. Checked by walking both
+  arrows across mixed sentences through the control socket: every step moves the arrow's way.
 
 ## Not done
 - Hit-testing inside wrapped right-to-left text (`WrappedLineLayout::index_for_position`) still
   assumes top-down chunks: clicking into a wrapped Arabic label would pick the wrong line. The
   inputs do not use it (they wrap on their own).
-- At a boundary between an Arabic and a Latin run the caret direction is decided by the
-  neighbouring letters, not by a full bidi map; arrows can pause or jump there.
+- Shift+Left/Right (extending a selection) and word moves (Alt+arrows) are still logical.
+- Clicking a direction boundary picks the nearer of the caret's two places; not tested by script
+  (the control socket has no click).
 - Field alignment (right when the first strong letter is RTL; while there is no letter, the
   direction of the chosen keyboard): a single-line field takes it from the element style
   (`crates/app/src/inbox.rs`, `answer_box`); a text area decides per paragraph in the library,

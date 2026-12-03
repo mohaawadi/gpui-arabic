@@ -1355,6 +1355,20 @@ pub(crate) struct LineLayout {
     has_background: bool,
 }
 
+/// One arrow-key step on screen, see [`LineLayout::visual_neighbor`]. (KAFZOON Studio patch.)
+pub(crate) enum VisualStep {
+    /// The caret moves to this offset (local to the line), on this side of it.
+    Move(usize, bool),
+    /// The caret is at the left or right end of its visual row, which spans these offsets.
+    Edge {
+        row_start: usize,
+        row_end: usize,
+        first_row: bool,
+        last_row: bool,
+        para_rtl: bool,
+    },
+}
+
 impl LineLayout {
     pub(crate) fn new() -> Self {
         Self {
@@ -1508,6 +1522,57 @@ impl LineLayout {
         last_layout: &LastLayout,
         line_end_affinity: bool,
     ) -> Option<Point<Pixels>> {
+        self.position_for_index_bidi(offset, last_layout, line_end_affinity, None)
+    }
+
+    /// The caret stop next to `offset` on screen, within its visual row; see
+    /// `LineLayout::visual_neighbor` in GPUI. `None` when the row has no right-to-left text.
+    /// (KAFZOON Studio patch.)
+    pub(crate) fn visual_neighbor(
+        &self,
+        offset: usize,
+        line_end_affinity: bool,
+        bidi_upstream: Option<bool>,
+        to_right: bool,
+    ) -> Option<VisualStep> {
+        let mut acc_len = 0;
+        for (i, line) in self.wrapped_lines.iter().enumerate() {
+            let is_last = i + 1 == self.wrapped_lines.len();
+            let matches = if line.len == 0 {
+                offset == acc_len
+            } else if is_last || line_end_affinity {
+                offset >= acc_len && offset <= acc_len + line.len
+            } else {
+                offset >= acc_len && offset < acc_len + line.len
+            };
+            if matches {
+                let step = line.visual_neighbor(offset - acc_len, bidi_upstream, to_right)?;
+                return Some(match step {
+                    Some((ix, upstream)) => VisualStep::Move(acc_len + ix, upstream),
+                    None => VisualStep::Edge {
+                        row_start: acc_len,
+                        row_end: acc_len + line.len,
+                        first_row: i == 0,
+                        last_row: is_last,
+                        para_rtl: self.start_align(false) == TextAlign::Right,
+                    },
+                });
+            }
+            acc_len += if is_last { line.len + 1 } else { line.len };
+        }
+        None
+    }
+
+    /// [`Self::position_for_index`], with the caret's side where a right-to-left run meets a
+    /// left-to-right one (`Some(true)`: with the character before the offset). (KAFZOON
+    /// Studio patch.)
+    pub(crate) fn position_for_index_bidi(
+        &self,
+        offset: usize,
+        last_layout: &LastLayout,
+        line_end_affinity: bool,
+        bidi_upstream: Option<bool>,
+    ) -> Option<Point<Pixels>> {
         let mut acc_len = 0;
         let mut offset_y = px(0.);
 
@@ -1526,7 +1591,7 @@ impl LineLayout {
             };
 
             if matches {
-                let x = line.x_for_index(offset.saturating_sub(acc_len))
+                let x = line.x_for_index_affinity(offset.saturating_sub(acc_len), bidi_upstream)
                     + self.row_x(i, last_layout.content_width);
                 return Some(point(x, offset_y));
             }
