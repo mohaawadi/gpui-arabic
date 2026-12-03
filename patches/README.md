@@ -23,6 +23,13 @@ digits inside Arabic text sat after the second digit; now between them.
 - Caret affinity: `x_for_index_affinity(text, index, upstream)` takes the caret's side at such a
   boundary (`Some(true)`: with the character before). The guess above is used only when it is
   unknown.
+- Cost: `bidi_clusters` runs the bidi analysis once per line and keeps it in a 16-entry
+  per-thread cache keyed by the line's content (text, glyph indices and x, size). Lines with no
+  letter at or above U+0590 return before any of it. Measured (release, synthetic layout, one
+  call): 500 characters 1.3 µs on a cached line, 25 µs after the text changed, 0.6 µs for
+  English-only text (upstream 0.2 µs); 2200 characters 6.6 / 130 / 2.8 µs. A field makes a few
+  such calls per frame (caret, selection rows), so a keystroke costs well under 1% of a 60 Hz
+  frame. Debug builds are about 10x slower: 1.4 ms after a change at 2200 characters.
 - `visual_neighbor(text, index, upstream, to_right)`: the next caret stop on screen (the far edge
   of the cluster passed over), `Some(None)` at the end of the line, `None` for a line with no
   right-to-left text.

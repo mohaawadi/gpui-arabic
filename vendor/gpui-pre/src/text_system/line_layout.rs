@@ -1,10 +1,11 @@
 use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
-use collections::{FxHashMap, FxHashSet};
+use collections::{FxHashMap, FxHashSet, FxHasher};
 use itertools::Itertools;
 use smallvec::SmallVec;
 use std::{
     borrow::Borrow,
     cell::RefCell,
+    rc::Rc,
     hash::{Hash, Hasher},
     ops::Range,
     sync::{
@@ -89,6 +90,7 @@ fn is_combining_mark(c: char) -> bool {
 
 /// The Unicode bidi embedding level of every byte of `text` (UAX #9; the paragraph direction
 /// is its first strong letter). Odd levels read right to left.
+#[cfg(test)]
 fn bidi_levels(text: &str) -> Vec<unicode_bidi::Level> {
     unicode_bidi::BidiInfo::new(text, None).levels
 }
@@ -205,12 +207,19 @@ impl LineLayout {
     /// CoreText hands glyphs over in visual order, and inside a right-to-left run the byte
     /// index of the glyphs decreases as x grows. A glyph's width is the distance to the next
     /// glyph in visual order. (KAFZOON Studio patch, for Arabic caret and selection.)
-    fn bidi_clusters(&self, text: Option<&str>) -> Option<Vec<BidiCluster>> {
+    ///
+    /// The result is kept in a small per-thread cache keyed by the line's content (text, glyph
+    /// indices and positions, size), so the caret, a click or a selection on the same line in
+    /// the same or later frames do not redo the bidi analysis. Lines with no right-to-left text
+    /// return before any of it.
+    fn bidi_clusters(&self, text: Option<&str>) -> Option<Rc<Vec<BidiCluster>>> {
         let mut glyphs = self.runs.iter().flat_map(|run| run.glyphs.iter());
         let mut prev = glyphs.next()?.index;
         // With the text at hand a single right-to-left letter counts too (it has no
-        // neighbour whose index could fall).
-        let mut has_rtl = text.is_some_and(|t| t.chars().any(is_rtl_letter));
+        // neighbour whose index could fall). Letters below U+0590 are never right to left:
+        // checking that first keeps Latin text off the bidi tables.
+        let mut has_rtl =
+            text.is_some_and(|t| t.chars().any(|c| c >= '\u{0590}' && is_rtl_letter(c)));
         for glyph in glyphs {
             if has_rtl || glyph.index < prev {
                 has_rtl = true;
@@ -221,6 +230,44 @@ impl LineLayout {
         if !has_rtl {
             return None;
         }
+
+        let key = {
+            let mut hasher = FxHasher::default();
+            text.hash(&mut hasher);
+            (self.len, self.width.0.to_bits(), self.font_size.0.to_bits()).hash(&mut hasher);
+            for run in &self.runs {
+                (run.font_id.0, run.glyphs.len()).hash(&mut hasher);
+                for glyph in &run.glyphs {
+                    (glyph.index, glyph.position.x.0.to_bits()).hash(&mut hasher);
+                }
+            }
+            hasher.finish()
+        };
+        thread_local! {
+            static CACHE: RefCell<Vec<(u64, Rc<Vec<BidiCluster>>)>> = const { RefCell::new(Vec::new()) };
+        }
+        const CACHE_SIZE: usize = 16;
+        if let Some(found) = CACHE.with_borrow_mut(|cache| {
+            let i = cache.iter().position(|(k, _)| *k == key)?;
+            let entry = cache.remove(i);
+            let clusters = entry.1.clone();
+            cache.push(entry); // most recently used last
+            Some(clusters)
+        }) {
+            return Some(found);
+        }
+        let clusters = Rc::new(self.compute_bidi_clusters(text));
+        CACHE.with_borrow_mut(|cache| {
+            if cache.len() >= CACHE_SIZE {
+                cache.remove(0);
+            }
+            cache.push((key, clusters.clone()));
+        });
+        Some(clusters)
+    }
+
+    /// The work of [`Self::bidi_clusters`], for a line known to have right-to-left text.
+    fn compute_bidi_clusters(&self, text: Option<&str>) -> Vec<BidiCluster> {
 
         // One cluster per run of glyphs that share a byte index. A combining mark (shadda,
         // tanween, ...) belongs to its letter's cluster: its glyph is drawn over the letter
@@ -258,7 +305,8 @@ impl LineLayout {
         // first character (UAX #9, from `unicode-bidi`): odd levels read right to left. This
         // needs nothing from the platform's glyph order. Without the text, or for an index the
         // levels do not cover, fall back to the neighbours in visual order.
-        let levels = text.filter(|t| !t.is_empty()).map(bidi_levels);
+        let info = text.filter(|t| !t.is_empty()).map(|t| unicode_bidi::BidiInfo::new(t, None));
+        let levels = info.as_ref().map(|info| &info.levels);
         for i in 0..count {
             let here = clusters[i].start_ix;
             clusters[i].rtl = match levels.as_ref().and_then(|levels| levels.get(here)) {
@@ -270,11 +318,8 @@ impl LineLayout {
                 }
             };
         }
-        let para_rtl = match text.filter(|t| !t.is_empty()) {
-            Some(t) => unicode_bidi::BidiInfo::new(t, None)
-                .paragraphs
-                .first()
-                .map_or(false, |p| p.level.is_rtl()),
+        let para_rtl = match &info {
+            Some(info) => info.paragraphs.first().map_or(false, |p| p.level.is_rtl()),
             None => self.is_rtl_paragraph(),
         };
         for cluster in clusters.iter_mut() {
@@ -288,7 +333,7 @@ impl LineLayout {
             let pos = starts.partition_point(|&s| s <= cluster.start_ix);
             cluster.end_ix = starts.get(pos).copied().unwrap_or(self.len);
         }
-        Some(clusters)
+        clusters
     }
 
     /// The x of the caret at byte `index`: the edge of the cluster it sits before, or else of
