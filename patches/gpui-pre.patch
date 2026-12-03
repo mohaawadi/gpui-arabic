@@ -1,5 +1,18 @@
-diff -ruN --exclude=target a/gpui-pre/src/text_system/line.rs b/gpui-pre/src/text_system/line.rs
---- a/gpui-pre/src/text_system/line.rs	2006-07-24 03:21:28
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/Cargo.toml b/gpui-pre/Cargo.toml
+--- a/gpui-pre/Cargo.toml	2026-12-03 17:07:22
++++ b/gpui-pre/Cargo.toml	2026-12-03 17:05:28
+@@ -558,6 +558,9 @@
+ [dependencies.ttf-parser]
+ version = "0.25"
+ 
++[dependencies.unicode-bidi]
++version = "0.3.18"
++
+ [dependencies.unicode-segmentation]
+ version = "1.10"
+ 
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/text_system/line.rs b/gpui-pre/src/text_system/line.rs
+--- a/gpui-pre/src/text_system/line.rs	2026-12-03 17:07:22
 +++ b/gpui-pre/src/text_system/line.rs	2026-11-29 00:45:10
 @@ -50,6 +50,22 @@
  }
@@ -98,17 +111,18 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line.rs b/gpui-pre/src/tex
                  }
                  prev_glyph_position = glyph.position;
  
-diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/src/text_system/line_layout.rs
---- a/gpui-pre/src/text_system/line_layout.rs	2006-07-24 03:21:28
-+++ b/gpui-pre/src/text_system/line_layout.rs	2026-11-29 01:32:24
-@@ -57,6 +57,56 @@
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/src/text_system/line_layout.rs
+--- a/gpui-pre/src/text_system/line_layout.rs	2026-12-03 17:07:22
++++ b/gpui-pre/src/text_system/line_layout.rs	2026-12-03 17:06:53
+@@ -57,6 +57,57 @@
      pub is_emoji: bool,
  }
  
-+/// A letter of a right-to-left script (Arabic, Hebrew, Syriac, Thaana, N'Ko, ...).
++/// A letter of a right-to-left script (Arabic, Hebrew, Syriac, Thaana, N'Ko, ...): Unicode bidi
++/// class R or AL (UAX #9), from the `unicode-bidi` tables.
 +fn is_rtl_letter(c: char) -> bool {
-+    c.is_alphabetic()
-+        && matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
++    use unicode_bidi::{bidi_class, BidiClass};
++    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
 +}
 +
 +/// A combining mark drawn over or under its letter: Arabic harakat, tanween, shadda, sukun,
@@ -134,15 +148,15 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
 +    )
 +}
 +
-+/// `Some(true)` for a right-to-left letter, `Some(false)` for any other letter, `None` for
-+/// digits, spaces, punctuation and emoji (they take their neighbours' direction).
++/// `Some(true)` for a strong right-to-left character, `Some(false)` for a strong left-to-right
++/// one, `None` for digits, spaces, punctuation, marks and emoji (they take their neighbours'
++/// direction). Unicode bidi classes L / R / AL.
 +fn strong_direction(c: char) -> Option<bool> {
-+    if is_rtl_letter(c) {
-+        Some(true)
-+    } else if c.is_alphabetic() {
-+        Some(false)
-+    } else {
-+        None
++    use unicode_bidi::{bidi_class, BidiClass};
++    match bidi_class(c) {
++        BidiClass::R | BidiClass::AL => Some(true),
++        BidiClass::L => Some(false),
++        _ => None,
 +    }
 +}
 +
@@ -158,7 +172,7 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
  impl LineLayout {
      /// The index for the character at the given x coordinate
      pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
-@@ -77,6 +127,15 @@
+@@ -77,6 +128,15 @@
      /// closest_index_for_x returns the character boundary closest to the given x coordinate
      /// (e.g. to handle aligning up/down arrow keys)
      pub fn closest_index_for_x(&self, x: Pixels) -> usize {
@@ -174,7 +188,7 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
          let mut prev_index = 0;
          let mut prev_x = px(0.);
  
-@@ -107,6 +166,16 @@
+@@ -107,6 +167,16 @@
  
      /// The x position of the character at the given index
      pub fn x_for_index(&self, index: usize) -> Pixels {
@@ -191,7 +205,7 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
          for run in &self.runs {
              for glyph in &run.glyphs {
                  if glyph.index >= index {
-@@ -117,6 +186,210 @@
+@@ -117,6 +187,210 @@
          self.width
      }
  
@@ -402,7 +416,7 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
      /// The corresponding Font at the given index
      pub fn font_id_for_index(&self, index: usize) -> Option<FontId> {
          for run in &self.runs {
-@@ -198,6 +471,9 @@
+@@ -198,6 +472,9 @@
          max_lines: Option<usize>,
          scratch: &mut WrapScratch,
      ) -> SmallVec<[WrapBoundary; 1]> {
@@ -412,8 +426,31 @@ diff -ruN --exclude=target a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/
          let mut boundaries = SmallVec::new();
          let mut current_segment: Option<Range<usize>> = None;
          let mut last_candidate_ix = None;
-diff -ruN --exclude=target a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
---- a/gpui-pre/src/window.rs	2006-07-24 03:21:28
+@@ -1070,5 +1347,22 @@
+ 
+         let positions = glyph_x_positions(&layout);
+         assert_eq!(positions, vec![0.5, 0.5]);
++    }
++}
++
++#[cfg(test)]
++mod bidi_tests {
++    use super::{is_rtl_letter, strong_direction};
++
++    #[test]
++    fn strong_directions_follow_unicode_bidi_classes() {
++        for c in "مرحباأإآء".chars() { assert_eq!(strong_direction(c), Some(true), "{c}"); }
++        for c in "שלום".chars() { assert_eq!(strong_direction(c), Some(true), "{c}"); }
++        for c in "abcXYZé中".chars() { assert_eq!(strong_direction(c), Some(false), "{c}"); }
++        // Neutral: digits (also Arabic-Indic), space, punctuation (also Arabic), marks, emoji.
++        for c in "12٣ ,.،😍\u{0651}\u{064B}".chars() { assert_eq!(strong_direction(c), None, "{c:?}"); }
++        // The Arabic question mark is class AL (strong right to left) in Unicode.
++        assert_eq!(strong_direction('؟'), Some(true));
++        assert!(is_rtl_letter('م') && !is_rtl_letter('m') && !is_rtl_letter('٣'));
+     }
+ }
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
+--- a/gpui-pre/src/window.rs	2026-12-03 17:07:22
 +++ b/gpui-pre/src/window.rs	2026-11-29 01:42:39
 @@ -4032,6 +4032,14 @@
          profiling::finish_frame!();

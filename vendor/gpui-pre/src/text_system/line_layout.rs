@@ -57,10 +57,11 @@ pub struct ShapedGlyph {
     pub is_emoji: bool,
 }
 
-/// A letter of a right-to-left script (Arabic, Hebrew, Syriac, Thaana, N'Ko, ...).
+/// A letter of a right-to-left script (Arabic, Hebrew, Syriac, Thaana, N'Ko, ...): Unicode bidi
+/// class R or AL (UAX #9), from the `unicode-bidi` tables.
 fn is_rtl_letter(c: char) -> bool {
-    c.is_alphabetic()
-        && matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+    use unicode_bidi::{bidi_class, BidiClass};
+    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
 }
 
 /// A combining mark drawn over or under its letter: Arabic harakat, tanween, shadda, sukun,
@@ -86,15 +87,15 @@ fn is_combining_mark(c: char) -> bool {
     )
 }
 
-/// `Some(true)` for a right-to-left letter, `Some(false)` for any other letter, `None` for
-/// digits, spaces, punctuation and emoji (they take their neighbours' direction).
+/// `Some(true)` for a strong right-to-left character, `Some(false)` for a strong left-to-right
+/// one, `None` for digits, spaces, punctuation, marks and emoji (they take their neighbours'
+/// direction). Unicode bidi classes L / R / AL.
 fn strong_direction(c: char) -> Option<bool> {
-    if is_rtl_letter(c) {
-        Some(true)
-    } else if c.is_alphabetic() {
-        Some(false)
-    } else {
-        None
+    use unicode_bidi::{bidi_class, BidiClass};
+    match bidi_class(c) {
+        BidiClass::R | BidiClass::AL => Some(true),
+        BidiClass::L => Some(false),
+        _ => None,
     }
 }
 
@@ -1346,5 +1347,22 @@ mod tests {
 
         let positions = glyph_x_positions(&layout);
         assert_eq!(positions, vec![0.5, 0.5]);
+    }
+}
+
+#[cfg(test)]
+mod bidi_tests {
+    use super::{is_rtl_letter, strong_direction};
+
+    #[test]
+    fn strong_directions_follow_unicode_bidi_classes() {
+        for c in "مرحباأإآء".chars() { assert_eq!(strong_direction(c), Some(true), "{c}"); }
+        for c in "שלום".chars() { assert_eq!(strong_direction(c), Some(true), "{c}"); }
+        for c in "abcXYZé中".chars() { assert_eq!(strong_direction(c), Some(false), "{c}"); }
+        // Neutral: digits (also Arabic-Indic), space, punctuation (also Arabic), marks, emoji.
+        for c in "12٣ ,.،😍\u{0651}\u{064B}".chars() { assert_eq!(strong_direction(c), None, "{c:?}"); }
+        // The Arabic question mark is class AL (strong right to left) in Unicode.
+        assert_eq!(strong_direction('؟'), Some(true));
+        assert!(is_rtl_letter('م') && !is_rtl_letter('m') && !is_rtl_letter('٣'));
     }
 }

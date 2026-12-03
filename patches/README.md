@@ -6,7 +6,11 @@ through `[patch.crates-io]` in `Cargo.toml`.
 Both are Apache-2.0 (`vendor/*/LICENSE-APACHE`). The `.patch` files here are the differences
 against the published crates (`diff -ruN`), so they can be reviewed or sent upstream.
 
-## gpui-pre.patch (2 files: `src/text_system/line_layout.rs`, `line.rs`)
+## gpui-pre.patch (`src/text_system/line_layout.rs`, `line.rs`, `window.rs`, `Cargo.toml`)
+Letter direction (`is_rtl_letter`, `strong_direction`) comes from the Unicode bidi classes (L, R, AL)
+of the `unicode-bidi` crate, no hand-written ranges. Test: `bidi_tests` (run it in a standalone crate:
+the vendored crate's dev-dependencies are not in the workspace). Still to do: take cluster directions
+from the bidi embedding levels instead of the glyph order.
 CoreText gives glyphs in visual order; inside a right-to-left run the byte index falls as x grows.
 `LineLayout` assumed the opposite, so clicks, the caret and the selection were wrong in Arabic.
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph
