@@ -72,24 +72,31 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   `position_for_index_bidi`, `inline_line.rs`): the caret remembers its side at a direction
   boundary: after typing, with what was typed; after a click, the side clicked; after an arrow,
   the character passed over. `bounds_for_range` at the caret uses it too (input method window).
-- Visual arrows (`movement.rs` `move_visually`, `text_wrapper.rs` `visual_neighbor`): in a line
+- Visual arrows (`movement.rs` `visual_target` / `move_visually`, `text_wrapper.rs` `visual_neighbor`): in a line
   with right-to-left text Left and Right move the caret one character left or right on screen.
   Before, logical moves jumped across an English word inside Arabic text and could get stuck
   (Right on «… و bike 2» went 39→40→39→…). At the end of a visual row the caret goes on to the
   next row in reading order, or stays at the end of the text. Lines with no right-to-left text,
   selections, several carets and code editors keep the logical moves. Checked by walking both
   arrows across mixed sentences through the control socket: every step moves the arrow's way.
-- Visual word moves (`movement.rs` `move_word_visually`, `text_boundary.rs` `is_word_char`):
+- Visual word moves (`movement.rs` `visual_target` with `word`, `text_boundary.rs` `is_word_char`):
   Alt+Left / Alt+Right in such a line skip spaces and punctuation on screen, then pass one word,
   and stop at its far edge in the arrow's direction. Before, they were logical and used the same
   direction guess as the arrows. Lines with no right-to-left text keep the upstream word moves
   (which also stop at punctuation, unlike these).
+- Selection by keyboard (`state.rs` `select_visually`, `selection.rs` `paragraph_rtl_at`):
+  Shift+Left/Right and Shift+Alt+Left/Right in a paragraph with right-to-left text take in the
+  next character or word in the paragraph's reading order (in an Arabic paragraph, Shift+Left).
+  Not on screen like the caret: a selection is one range of the text, so moving its end on
+  screen made the highlight jump inside an English word in Arabic text (sweeping right over
+  «macbook» selected « air 2 …»). Checked by script: every press grows the selection by one
+  character or word, from either end, in Arabic and English paragraphs. Paragraphs with no
+  right-to-left text keep the upstream behaviour.
 
 ## Not done
 - Hit-testing inside wrapped right-to-left text (`WrappedLineLayout::index_for_position`) still
   assumes top-down chunks: clicking into a wrapped Arabic label would pick the wrong line. The
   inputs do not use it (they wrap on their own).
-- Shift+Left/Right and Shift+Alt+Left/Right (extending a selection) are still logical.
 - Clicking a direction boundary picks the nearer of the caret's two places; not tested by script
   (the control socket has no click).
 - Field alignment (right when the first strong letter is RTL; while there is no letter, the

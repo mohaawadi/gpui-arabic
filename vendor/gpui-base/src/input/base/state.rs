@@ -1796,6 +1796,9 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub(super) fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
         self.undo_manager.break_transaction_coalescing();
+        if self.select_visually(false, false, cx) {
+            return;
+        }
         let mirrored = self.arrows_mirrored(cx);
         self.select_all_cursors_to(
             move |s, sel| {
@@ -1810,6 +1813,9 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     pub(super) fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
+        if self.select_visually(true, false, cx) {
+            return;
+        }
         let mirrored = self.arrows_mirrored(cx);
         self.select_all_cursors_to(
             move |s, sel| {
@@ -1821,6 +1827,38 @@ impl<M: InputModeKind> InputBaseState<M> {
             },
             cx,
         );
+    }
+
+    /// Shift+Left / Shift+Right (with `word`, Shift+Alt) in a paragraph with right-to-left
+    /// text: the selection grows or shrinks by the next character or word in the paragraph's
+    /// reading order (in an Arabic paragraph, Shift+Left takes the next one), so it stays one
+    /// unbroken stretch of the sentence. Moving its end on screen instead, as the arrows do,
+    /// made the highlight jump inside an English word in Arabic text (the selection is one
+    /// range of the text, not of the screen). Returns false for a paragraph with no
+    /// right-to-left text. (KAFZOON Studio patch: the per-letter direction guess got stuck.)
+    fn select_visually(&mut self, to_right: bool, word: bool, cx: &mut Context<Self>) -> bool {
+        if self.is_code_editor() || self.masked {
+            return false;
+        }
+        let Some(para_rtl) = self.paragraph_rtl_at(self.cursor()) else {
+            return false;
+        };
+        let forward = to_right != para_rtl;
+        self.select_all_cursors_to(
+            move |s, sel| {
+                let at = sel.cursor_offset();
+                match (word, forward) {
+                    (true, true) => s.next_end_of_word_at(at),
+                    (true, false) => s.previous_start_of_word_at(at),
+                    (false, true) => s.next_boundary(at),
+                    (false, false) => s.previous_boundary(at),
+                }
+            },
+            cx,
+        );
+        // The moving end sits next to the character it just took in or gave back.
+        self.cursor_bidi_affinity = Some((self.cursor(), forward));
+        true
     }
 
     pub(super) fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -1928,6 +1966,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx: &mut Context<Self>,
     ) {
         self.undo_manager.break_transaction_coalescing();
+        if self.select_visually(false, true, cx) {
+            return;
+        }
         let mirrored = self.arrows_mirrored(cx);
         self.select_all_cursors_to(
             move |s, sel| {
@@ -1948,6 +1989,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx: &mut Context<Self>,
     ) {
         self.undo_manager.break_transaction_coalescing();
+        if self.select_visually(true, true, cx) {
+            return;
+        }
         let mirrored = self.arrows_mirrored(cx);
         self.select_all_cursors_to(
             move |s, sel| {

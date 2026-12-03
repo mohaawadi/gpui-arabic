@@ -1,3 +1,4 @@
+use crate::input::display_map::VisualStep;
 use crate::input::InputModeKind;
 use gpui::{App, Context, Pixels, Point, Window};
 use sum_tree::Bias;
@@ -302,80 +303,96 @@ impl<M: InputModeKind> InputBaseState<M> {
         crate::LayoutDirection::global(cx).is_rtl() || self.cursor_in_rtl_run()
     }
 
-    /// Moves a lone caret one cluster left or right on screen, in a line with right-to-left
-    /// text. Returns false where that does not apply (no right-to-left text, a selection,
-    /// several carets, a code editor, the end of the row): the logical move runs then.
-    /// (KAFZOON Studio patch: logical arrows jumped across, or got stuck at, the edges of an
-    /// English word inside Arabic text.)
-    fn move_visually(
-        &mut self,
-        to_right: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        use crate::input::display_map::VisualStep;
-        if self.is_code_editor()
-            || self.masked
-            || !self.selections.is_single()
-            || !self.active_selection().is_empty()
-        {
-            return false;
+    /// Where Left or Right (by one character, or with `word` by one word) takes the active
+    /// caret on screen, in a line with right-to-left text. (KAFZOON Studio patch: logical moves
+    /// jumped across, or got stuck at, the edges of an English word inside Arabic text.)
+    ///
+    /// - `None`: does not apply (the caret's line has no right-to-left text, several carets,
+    ///   a code editor, a masked field); the logical move runs instead.
+    /// - `Some(None)`: at the start or end of the text, nowhere to go.
+    /// - `Some(Some(target))`: the new place.
+    ///
+    /// One character: the far edge of the cluster passed over. One word: spaces and
+    /// punctuation are skipped, then one word is passed, to its far edge in the arrow's
+    /// direction. At the end of a visual row the caret goes on to the next row in reading
+    /// order.
+    pub(super) fn visual_target(&self, to_right: bool, word: bool) -> Option<Option<VisualTarget>> {
+        if self.is_code_editor() || self.masked || !self.selections.is_single() {
+            return None;
         }
-        let cursor = self.cursor();
-        let Some((line_start, step)) = self.visual_step(
-            cursor,
-            self.bidi_affinity_at(cursor),
-            self.cursor_line_end_affinity,
-            to_right,
-        ) else {
-            return false;
-        };
-        match step {
-            VisualStep::Move(local, upstream) => {
-                self.move_to(line_start + local, None, cx);
-                self.cursor_bidi_affinity = Some((self.cursor(), upstream));
-            }
-            // At the end of the row: on to the next row in reading order, or stay.
-            VisualStep::Edge { row_start, row_end, first_row, last_row, para_rtl } => {
-                let (row_start, row_end) = (line_start + row_start, line_start + row_end);
-                let reading_forward = to_right != para_rtl;
-                if reading_forward {
-                    if row_end >= self.text.len() {
-                        cx.propagate();
-                    } else if last_row {
-                        // Past the paragraph's newline: the start of the next line.
-                        self.move_to(row_end, None, cx);
-                        self.move_forward(window, cx);
-                    } else {
-                        // The start of the next wrapped row.
-                        self.move_to(row_end, None, cx);
-                    }
-                } else if row_start == 0 {
-                    cx.propagate();
-                } else if first_row {
-                    // Before the previous line's newline: the end of that line.
-                    self.move_to(row_start, None, cx);
-                    self.move_backward(window, cx);
-                } else {
-                    // The end of the previous wrapped row.
-                    self.move_to_with_affinity(row_start, None, true, cx);
+        let start = self.cursor();
+        let (mut offset, mut upstream) = (start, self.bidi_affinity_at(start));
+        let mut line_end_affinity = self.cursor_line_end_affinity;
+        let (mut moved, mut in_word) = (false, false);
+        for _ in 0..=self.text.len() {
+            let (line_start, step) = match self.visual_step(offset, upstream, line_end_affinity, to_right) {
+                Some(found) => found,
+                None if moved => break,
+                None => return None,
+            };
+            let VisualStep::Move(local, side) = step else {
+                if moved {
+                    break;
                 }
-                self.cursor_bidi_affinity = None;
+                return Some(self.row_edge_target(line_start, step, to_right));
+            };
+            let next = line_start + local;
+            if word {
+                // The character passed over: before the new place when the caret sits after it.
+                let passed = if side {
+                    self.text.chars_at(next).reversed().next()
+                } else {
+                    self.text.char_at(next)
+                };
+                let is_word = passed.is_some_and(crate::text_boundary::is_word_char);
+                if in_word && !is_word {
+                    break;
+                }
+                in_word |= is_word;
+            }
+            (offset, upstream, line_end_affinity, moved) = (next, Some(side), false, true);
+            if !word {
+                break;
             }
         }
-        true
+        Some(Some(VisualTarget { offset, upstream, line_end_affinity: false }))
+    }
+
+    /// Past the left or right end of a visual row: the next row in reading order (past the
+    /// newline at the end of a paragraph), or nowhere at the start or end of the text.
+    fn row_edge_target(&self, line_start: usize, edge: VisualStep, to_right: bool) -> Option<VisualTarget> {
+        let VisualStep::Edge { row_start, row_end, first_row, last_row, para_rtl } = edge else {
+            return None;
+        };
+        let (row_start, row_end) = (line_start + row_start, line_start + row_end);
+        let target = |offset, line_end_affinity| VisualTarget { offset, upstream: None, line_end_affinity };
+        if to_right != para_rtl {
+            if row_end >= self.text.len() {
+                None
+            } else if last_row {
+                Some(target(self.next_boundary(row_end), false))
+            } else {
+                Some(target(row_end, false))
+            }
+        } else if row_start == 0 {
+            None
+        } else if first_row {
+            Some(target(self.previous_boundary(row_start), false))
+        } else {
+            Some(target(row_start, true))
+        }
     }
 
     /// One step on screen from a caret at `offset` (with its side at a direction boundary):
     /// the start of its buffer line and the step, local to that line. `None` when its line has
-    /// no right-to-left text or is not laid out. (KAFZOON Studio patch.)
+    /// no right-to-left text or is not laid out.
     fn visual_step(
         &self,
         offset: usize,
         upstream: Option<bool>,
         line_end_affinity: bool,
         to_right: bool,
-    ) -> Option<(usize, crate::input::display_map::VisualStep)> {
+    ) -> Option<(usize, VisualStep)> {
         let last_layout = self.last_layout.as_ref()?;
         let row = self.text.offset_to_point(offset).row;
         let vi = last_layout.visible_buffer_lines.iter().position(|&l| l == row)?;
@@ -389,66 +406,33 @@ impl<M: InputModeKind> InputBaseState<M> {
         Some((line_start, step))
     }
 
-    /// Alt+Left / Alt+Right in a line with right-to-left text: the caret skips spaces and
-    /// punctuation on screen, then passes over a word, and stops at the word's far edge in the
-    /// arrow's direction, whatever the word's direction. Returns false where this does not
-    /// apply (see [`Self::move_visually`]). (KAFZOON Studio patch: word moves were logical,
-    /// so they jumped across English words inside Arabic text, or went the wrong way.)
-    fn move_word_visually(
+    /// Left / Right / Alt+Left / Alt+Right on screen (see [`Self::visual_target`]) for a lone
+    /// caret. Returns false where that does not apply: the logical move runs then.
+    fn move_visually(
         &mut self,
         to_right: bool,
-        window: &mut Window,
+        word: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        use crate::input::display_map::VisualStep;
-        if self.is_code_editor()
-            || self.masked
-            || !self.selections.is_single()
-            || !self.active_selection().is_empty()
-        {
+        if !self.active_selection().is_empty() {
             return false;
         }
-        let start = self.cursor();
-        let (mut offset, mut upstream) = (start, self.bidi_affinity_at(start));
-        let mut line_end_affinity = self.cursor_line_end_affinity;
-        let (mut moved, mut in_word) = (false, false);
-        for _ in 0..=self.text.len() {
-            let Some((line_start, step)) =
-                self.visual_step(offset, upstream, line_end_affinity, to_right)
-            else {
-                if moved {
-                    break;
-                }
-                return false;
-            };
-            let VisualStep::Move(local, side) = step else {
-                if moved {
-                    break;
-                }
-                // Already at the end of the row: on to the next row, as a single step does.
-                return self.move_visually(to_right, window, cx);
-            };
-            let next = line_start + local;
-            // The character passed over: before the new place when the caret sits after it.
-            let passed = if side {
-                self.text.chars_at(next).reversed().next()
-            } else {
-                self.text.char_at(next)
-            };
-            let word = passed.is_some_and(crate::text_boundary::is_word_char);
-            if in_word && !word {
-                break;
+        match self.visual_target(to_right, word) {
+            None => false,
+            Some(None) => {
+                cx.propagate();
+                true
             }
-            in_word |= word;
-            (offset, upstream, line_end_affinity, moved) = (next, Some(side), false, true);
+            Some(Some(target)) => {
+                self.move_to_with_affinity(target.offset, None, target.line_end_affinity, cx);
+                self.cursor_bidi_affinity = target.upstream.map(|side| (self.cursor(), side));
+                true
+            }
         }
-        self.move_to(offset, None, cx);
-        self.cursor_bidi_affinity = upstream.map(|side| (self.cursor(), side));
-        true
     }
 
     pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
-        if self.move_visually(false, window, cx) {
+        if self.move_visually(false, false, cx) {
             return;
         }
         if self.arrows_mirrored(cx) {
@@ -459,7 +443,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     pub(super) fn right(&mut self, _: &MoveRight, window: &mut Window, cx: &mut Context<Self>) {
-        if self.move_visually(true, window, cx) {
+        if self.move_visually(true, false, cx) {
             return;
         }
         if self.arrows_mirrored(cx) {
@@ -618,7 +602,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.move_word_visually(false, window, cx) {
+        if self.move_visually(false, true, cx) {
             return;
         }
         let mirrored = self.arrows_mirrored(cx);
@@ -643,7 +627,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.move_word_visually(true, window, cx) {
+        if self.move_visually(true, true, cx) {
             return;
         }
         let mirrored = self.arrows_mirrored(cx);
@@ -661,4 +645,13 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx,
         );
     }
+}
+
+/// Where an arrow key takes the caret on screen, see [`InputBaseState::visual_target`].
+/// (KAFZOON Studio patch.)
+pub(super) struct VisualTarget {
+    pub(super) offset: usize,
+    /// The caret's side at a direction boundary, see `cursor_bidi_affinity`.
+    pub(super) upstream: Option<bool>,
+    pub(super) line_end_affinity: bool,
 }

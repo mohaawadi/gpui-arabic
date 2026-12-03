@@ -19,6 +19,33 @@ impl CursorId {
 }
 
 impl<M: InputModeKind> InputBaseState<M> {
+    /// The direction of the paragraph around `offset` (its first strong letter, UAX #9 P2),
+    /// or `None` when it has no right-to-left letter at all. (KAFZOON Studio patch.)
+    pub(crate) fn paragraph_rtl_at(&self, offset: usize) -> Option<bool> {
+        use unicode_bidi::{BidiClass, bidi_class};
+        let start = TextSelector::line_range(&self.text, offset).start;
+        let (mut first, mut has_rtl) = (None, false);
+        for c in self.text.chars_at(start).take(10_000) {
+            if c == '\n' {
+                break;
+            }
+            match bidi_class(c) {
+                BidiClass::R | BidiClass::AL => {
+                    has_rtl = true;
+                    first.get_or_insert(true);
+                }
+                BidiClass::L => {
+                    first.get_or_insert(false);
+                }
+                _ => {}
+            }
+            if has_rtl && first.is_some() {
+                break;
+            }
+        }
+        has_rtl.then(|| first.unwrap_or(false))
+    }
+
     /// Whether the caret sits in a right-to-left run: the strong letter right after it, or
     /// else right before it, or else the first strong letter of its paragraph. Left and
     /// Right arrows travel the other way there. (KAFZOON Studio patch.)
