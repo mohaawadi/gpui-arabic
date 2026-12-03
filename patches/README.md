@@ -79,12 +79,17 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   next row in reading order, or stays at the end of the text. Lines with no right-to-left text,
   selections, several carets and code editors keep the logical moves. Checked by walking both
   arrows across mixed sentences through the control socket: every step moves the arrow's way.
+- Visual word moves (`movement.rs` `move_word_visually`, `text_boundary.rs` `is_word_char`):
+  Alt+Left / Alt+Right in such a line skip spaces and punctuation on screen, then pass one word,
+  and stop at its far edge in the arrow's direction. Before, they were logical and used the same
+  direction guess as the arrows. Lines with no right-to-left text keep the upstream word moves
+  (which also stop at punctuation, unlike these).
 
 ## Not done
 - Hit-testing inside wrapped right-to-left text (`WrappedLineLayout::index_for_position`) still
   assumes top-down chunks: clicking into a wrapped Arabic label would pick the wrong line. The
   inputs do not use it (they wrap on their own).
-- Shift+Left/Right (extending a selection) and word moves (Alt+arrows) are still logical.
+- Shift+Left/Right and Shift+Alt+Left/Right (extending a selection) are still logical.
 - Clicking a direction boundary picks the nearer of the caret's two places; not tested by script
   (the control socket has no click).
 - Field alignment (right when the first strong letter is RTL; while there is no letter, the

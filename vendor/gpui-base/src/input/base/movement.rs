@@ -322,18 +322,10 @@ impl<M: InputModeKind> InputBaseState<M> {
             return false;
         }
         let cursor = self.cursor();
-        let Some(last_layout) = self.last_layout.as_ref() else {
-            return false;
-        };
-        let row = self.text.offset_to_point(cursor).row;
-        let Some(vi) = last_layout.visible_buffer_lines.iter().position(|&l| l == row) else {
-            return false;
-        };
-        let line_start = last_layout.visible_line_byte_offsets[vi];
-        let Some(step) = last_layout.lines[vi].visual_neighbor(
-            cursor - line_start,
-            self.cursor_line_end_affinity,
+        let Some((line_start, step)) = self.visual_step(
+            cursor,
             self.bidi_affinity_at(cursor),
+            self.cursor_line_end_affinity,
             to_right,
         ) else {
             return false;
@@ -371,6 +363,87 @@ impl<M: InputModeKind> InputBaseState<M> {
                 self.cursor_bidi_affinity = None;
             }
         }
+        true
+    }
+
+    /// One step on screen from a caret at `offset` (with its side at a direction boundary):
+    /// the start of its buffer line and the step, local to that line. `None` when its line has
+    /// no right-to-left text or is not laid out. (KAFZOON Studio patch.)
+    fn visual_step(
+        &self,
+        offset: usize,
+        upstream: Option<bool>,
+        line_end_affinity: bool,
+        to_right: bool,
+    ) -> Option<(usize, crate::input::display_map::VisualStep)> {
+        let last_layout = self.last_layout.as_ref()?;
+        let row = self.text.offset_to_point(offset).row;
+        let vi = last_layout.visible_buffer_lines.iter().position(|&l| l == row)?;
+        let line_start = last_layout.visible_line_byte_offsets[vi];
+        let step = last_layout.lines[vi].visual_neighbor(
+            offset - line_start,
+            line_end_affinity,
+            upstream,
+            to_right,
+        )?;
+        Some((line_start, step))
+    }
+
+    /// Alt+Left / Alt+Right in a line with right-to-left text: the caret skips spaces and
+    /// punctuation on screen, then passes over a word, and stops at the word's far edge in the
+    /// arrow's direction, whatever the word's direction. Returns false where this does not
+    /// apply (see [`Self::move_visually`]). (KAFZOON Studio patch: word moves were logical,
+    /// so they jumped across English words inside Arabic text, or went the wrong way.)
+    fn move_word_visually(
+        &mut self,
+        to_right: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::input::display_map::VisualStep;
+        if self.is_code_editor()
+            || self.masked
+            || !self.selections.is_single()
+            || !self.active_selection().is_empty()
+        {
+            return false;
+        }
+        let start = self.cursor();
+        let (mut offset, mut upstream) = (start, self.bidi_affinity_at(start));
+        let mut line_end_affinity = self.cursor_line_end_affinity;
+        let (mut moved, mut in_word) = (false, false);
+        for _ in 0..=self.text.len() {
+            let Some((line_start, step)) =
+                self.visual_step(offset, upstream, line_end_affinity, to_right)
+            else {
+                if moved {
+                    break;
+                }
+                return false;
+            };
+            let VisualStep::Move(local, side) = step else {
+                if moved {
+                    break;
+                }
+                // Already at the end of the row: on to the next row, as a single step does.
+                return self.move_visually(to_right, window, cx);
+            };
+            let next = line_start + local;
+            // The character passed over: before the new place when the caret sits after it.
+            let passed = if side {
+                self.text.chars_at(next).reversed().next()
+            } else {
+                self.text.char_at(next)
+            };
+            let word = passed.is_some_and(crate::text_boundary::is_word_char);
+            if in_word && !word {
+                break;
+            }
+            in_word |= word;
+            (offset, upstream, line_end_affinity, moved) = (next, Some(side), false, true);
+        }
+        self.move_to(offset, None, cx);
+        self.cursor_bidi_affinity = upstream.map(|side| (self.cursor(), side));
         true
     }
 
@@ -545,6 +618,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.move_word_visually(false, window, cx) {
+            return;
+        }
         let mirrored = self.arrows_mirrored(cx);
         self.move_all_cursors(
             move |s, sel| {
@@ -567,6 +643,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.move_word_visually(true, window, cx) {
+            return;
+        }
         let mirrored = self.arrows_mirrored(cx);
         self.move_all_cursors(
             move |s, sel| {

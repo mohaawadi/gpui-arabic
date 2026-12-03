@@ -1,5 +1,5 @@
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/element.rs b/gpui-base/src/input/base/element.rs
---- a/gpui-base/src/input/base/element.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/input/base/element.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/input/base/element.rs	2026-12-03 17:30:23
 @@ -1171,12 +1171,14 @@
          // stays unscrolled, so `y` is relative to the top of `bounds`).
@@ -77,9 +77,9 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          }
  
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/movement.rs b/gpui-base/src/input/base/movement.rs
---- a/gpui-base/src/input/base/movement.rs	2026-12-03 17:39:10
-+++ b/gpui-base/src/input/base/movement.rs	2026-12-03 17:36:52
-@@ -294,10 +294,90 @@
+--- a/gpui-base/src/input/base/movement.rs	2026-12-03 17:46:39
++++ b/gpui-base/src/input/base/movement.rs	2026-12-03 17:44:29
+@@ -294,10 +294,163 @@
      /// reads from the right, so Right moves back toward its start. Source code
      /// stays left to right in any layout direction.
      pub(super) fn arrows_mirrored(&self, cx: &App) -> bool {
@@ -112,18 +112,10 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +            return false;
 +        }
 +        let cursor = self.cursor();
-+        let Some(last_layout) = self.last_layout.as_ref() else {
-+            return false;
-+        };
-+        let row = self.text.offset_to_point(cursor).row;
-+        let Some(vi) = last_layout.visible_buffer_lines.iter().position(|&l| l == row) else {
-+            return false;
-+        };
-+        let line_start = last_layout.visible_line_byte_offsets[vi];
-+        let Some(step) = last_layout.lines[vi].visual_neighbor(
-+            cursor - line_start,
-+            self.cursor_line_end_affinity,
++        let Some((line_start, step)) = self.visual_step(
++            cursor,
 +            self.bidi_affinity_at(cursor),
++            self.cursor_line_end_affinity,
 +            to_right,
 +        ) else {
 +            return false;
@@ -164,6 +156,87 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +        true
 +    }
 +
++    /// One step on screen from a caret at `offset` (with its side at a direction boundary):
++    /// the start of its buffer line and the step, local to that line. `None` when its line has
++    /// no right-to-left text or is not laid out. (KAFZOON Studio patch.)
++    fn visual_step(
++        &self,
++        offset: usize,
++        upstream: Option<bool>,
++        line_end_affinity: bool,
++        to_right: bool,
++    ) -> Option<(usize, crate::input::display_map::VisualStep)> {
++        let last_layout = self.last_layout.as_ref()?;
++        let row = self.text.offset_to_point(offset).row;
++        let vi = last_layout.visible_buffer_lines.iter().position(|&l| l == row)?;
++        let line_start = last_layout.visible_line_byte_offsets[vi];
++        let step = last_layout.lines[vi].visual_neighbor(
++            offset - line_start,
++            line_end_affinity,
++            upstream,
++            to_right,
++        )?;
++        Some((line_start, step))
++    }
++
++    /// Alt+Left / Alt+Right in a line with right-to-left text: the caret skips spaces and
++    /// punctuation on screen, then passes over a word, and stops at the word's far edge in the
++    /// arrow's direction, whatever the word's direction. Returns false where this does not
++    /// apply (see [`Self::move_visually`]). (KAFZOON Studio patch: word moves were logical,
++    /// so they jumped across English words inside Arabic text, or went the wrong way.)
++    fn move_word_visually(
++        &mut self,
++        to_right: bool,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> bool {
++        use crate::input::display_map::VisualStep;
++        if self.is_code_editor()
++            || self.masked
++            || !self.selections.is_single()
++            || !self.active_selection().is_empty()
++        {
++            return false;
++        }
++        let start = self.cursor();
++        let (mut offset, mut upstream) = (start, self.bidi_affinity_at(start));
++        let mut line_end_affinity = self.cursor_line_end_affinity;
++        let (mut moved, mut in_word) = (false, false);
++        for _ in 0..=self.text.len() {
++            let Some((line_start, step)) =
++                self.visual_step(offset, upstream, line_end_affinity, to_right)
++            else {
++                if moved {
++                    break;
++                }
++                return false;
++            };
++            let VisualStep::Move(local, side) = step else {
++                if moved {
++                    break;
++                }
++                // Already at the end of the row: on to the next row, as a single step does.
++                return self.move_visually(to_right, window, cx);
++            };
++            let next = line_start + local;
++            // The character passed over: before the new place when the caret sits after it.
++            let passed = if side {
++                self.text.chars_at(next).reversed().next()
++            } else {
++                self.text.char_at(next)
++            };
++            let word = passed.is_some_and(crate::text_boundary::is_word_char);
++            if in_word && !word {
++                break;
++            }
++            in_word |= word;
++            (offset, upstream, line_end_affinity, moved) = (next, Some(side), false, true);
++        }
++        self.move_to(offset, None, cx);
++        self.cursor_bidi_affinity = upstream.map(|side| (self.cursor(), side));
++        true
++    }
++
      pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
 +        if self.move_visually(false, window, cx) {
 +            return;
@@ -171,7 +244,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          if self.arrows_mirrored(cx) {
              self.move_forward(window, cx);
          } else {
-@@ -306,6 +386,9 @@
+@@ -306,6 +459,9 @@
      }
  
      pub(super) fn right(&mut self, _: &MoveRight, window: &mut Window, cx: &mut Context<Self>) {
@@ -181,7 +254,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          if self.arrows_mirrored(cx) {
              self.move_backward(window, cx);
          } else {
-@@ -338,6 +421,8 @@
+@@ -338,6 +494,8 @@
              window,
              cx,
          );
@@ -190,7 +263,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  
      /// Moves every caret one character toward the end of the text.
-@@ -365,6 +450,8 @@
+@@ -365,6 +523,8 @@
              window,
              cx,
          );
@@ -199,8 +272,28 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  
      pub(super) fn up(&mut self, action: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
+@@ -458,6 +618,9 @@
+         window: &mut Window,
+         cx: &mut Context<Self>,
+     ) {
++        if self.move_word_visually(false, window, cx) {
++            return;
++        }
+         let mirrored = self.arrows_mirrored(cx);
+         self.move_all_cursors(
+             move |s, sel| {
+@@ -480,6 +643,9 @@
+         window: &mut Window,
+         cx: &mut Context<Self>,
+     ) {
++        if self.move_word_visually(true, window, cx) {
++            return;
++        }
+         let mirrored = self.arrows_mirrored(cx);
+         self.move_all_cursors(
+             move |s, sel| {
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/selection.rs b/gpui-base/src/input/base/selection.rs
---- a/gpui-base/src/input/base/selection.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/input/base/selection.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/input/base/selection.rs	2026-11-29 00:12:10
 @@ -19,6 +19,35 @@
  }
@@ -239,7 +332,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      ///
      /// The offset is the UTF-8 offset.
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
---- a/gpui-base/src/input/base/state.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/input/base/state.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/input/base/state.rs	2026-12-03 17:30:36
 @@ -525,6 +525,11 @@
      pub(super) show_whitespaces: bool,
@@ -355,7 +448,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                  end_origin = Some(p + point(px(0.), y_offset));
              }
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/editor/display_map/inline_line.rs b/gpui-base/src/input/editor/display_map/inline_line.rs
---- a/gpui-base/src/input/editor/display_map/inline_line.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/input/editor/display_map/inline_line.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/input/editor/display_map/inline_line.rs	2026-12-03 17:36:37
 @@ -72,6 +72,34 @@
              }
@@ -393,7 +486,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          match &self.content {
              Content::Text(line) => line.closest_index_for_x(x),
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/editor/display_map/mod.rs b/gpui-base/src/input/editor/display_map/mod.rs
---- a/gpui-base/src/input/editor/display_map/mod.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/input/editor/display_map/mod.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/input/editor/display_map/mod.rs	2026-12-03 17:36:52
 @@ -17,7 +17,7 @@
  
@@ -405,7 +498,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  // Re-export FoldRange and extract_fold_ranges
  pub use folding::FoldRange;
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
---- a/gpui-base/src/input/editor/display_map/text_wrapper.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/input/editor/display_map/text_wrapper.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs	2026-12-03 17:36:37
 @@ -1355,6 +1355,20 @@
      has_background: bool,
@@ -542,7 +635,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  
      #[test]
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/layout_direction.rs b/gpui-base/src/layout_direction.rs
---- a/gpui-base/src/layout_direction.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/layout_direction.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/layout_direction.rs	2026-12-03 17:00:26
 @@ -34,6 +34,27 @@
  
@@ -573,7 +666,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      /// Whether this is [`LayoutDirection::Rtl`].
      pub fn is_rtl(self) -> bool {
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/lib.rs b/gpui-base/src/lib.rs
---- a/gpui-base/src/lib.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/lib.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/lib.rs	2026-12-03 17:00:26
 @@ -129,7 +129,9 @@
  pub use hover_card::{HoverCard, HoverCardState};
@@ -587,7 +680,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  pub use list_settings::ListSettings;
  #[cfg(all(target_os = "macos", not(test)))]
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/text/selection.rs b/gpui-base/src/text/selection.rs
---- a/gpui-base/src/text/selection.rs	2026-12-03 17:39:10
+--- a/gpui-base/src/text/selection.rs	2026-12-03 17:46:39
 +++ b/gpui-base/src/text/selection.rs	2026-11-29 00:08:16
 @@ -26,6 +26,8 @@
          // Vietnamese
@@ -599,9 +692,9 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  
  impl From<char> for CharType {
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/text_boundary.rs b/gpui-base/src/text_boundary.rs
---- a/gpui-base/src/text_boundary.rs	2026-12-03 17:39:10
-+++ b/gpui-base/src/text_boundary.rs	2026-11-29 00:12:10
-@@ -1,5 +1,45 @@
+--- a/gpui-base/src/text_boundary.rs	2026-12-03 17:46:39
++++ b/gpui-base/src/text_boundary.rs	2026-12-03 17:44:29
+@@ -1,5 +1,51 @@
  use std::ops::Range;
  
 +/// Letters, marks and digits of the right-to-left scripts (Arabic with its vowel marks, Hebrew),
@@ -644,10 +737,16 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +    }
 +}
 +
++/// Whether `c` belongs inside a word (letters, digits, `_`, Arabic and Hebrew letters and
++/// marks). (KAFZOON Studio patch: for word moves on screen.)
++pub(crate) fn is_word_char(c: char) -> bool {
++    matches!(CharacterKind::from(c), CharacterKind::Word)
++}
++
  #[derive(Clone, Copy)]
  enum CharacterKind {
      Word,
-@@ -12,6 +52,7 @@
+@@ -12,6 +58,7 @@
      fn from(character: char) -> Self {
          if character == '_'
              || character.is_ascii_alphanumeric()
@@ -655,7 +754,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
              || matches!(character, '\u{00C0}'..='\u{024F}' | '\u{0400}'..='\u{04FF}' | '\u{1E00}'..='\u{1EFF}' | '\u{0300}'..='\u{036F}')
          {
              Self::Word
-@@ -79,4 +120,29 @@
+@@ -79,4 +126,29 @@
          offset -= 1;
      }
      offset

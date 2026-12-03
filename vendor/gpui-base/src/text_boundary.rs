@@ -40,6 +40,12 @@ pub(crate) fn char_strength(c: char) -> Strength {
     }
 }
 
+/// Whether `c` belongs inside a word (letters, digits, `_`, Arabic and Hebrew letters and
+/// marks). (KAFZOON Studio patch: for word moves on screen.)
+pub(crate) fn is_word_char(c: char) -> bool {
+    matches!(CharacterKind::from(c), CharacterKind::Word)
+}
+
 #[derive(Clone, Copy)]
 enum CharacterKind {
     Word,
