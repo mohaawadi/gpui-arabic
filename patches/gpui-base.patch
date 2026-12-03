@@ -1,6 +1,6 @@
-diff -ruN --exclude=target a/gpui-base/src/input/base/element.rs b/gpui-base/src/input/base/element.rs
---- a/gpui-base/src/input/base/element.rs	2006-07-24 03:21:28
-+++ b/gpui-base/src/input/base/element.rs	2026-11-29 00:06:31
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/element.rs b/gpui-base/src/input/base/element.rs
+--- a/gpui-base/src/input/base/element.rs	2026-12-03 17:03:12
++++ b/gpui-base/src/input/base/element.rs	2026-12-03 17:00:26
 @@ -1364,19 +1364,31 @@
                  let newline = is_last && range.start <= end && range.end > end;
                  if start_ix < end_ix || newline {
@@ -46,8 +46,22 @@ diff -ruN --exclude=target a/gpui-base/src/input/base/element.rs b/gpui-base/src
                  }
                  offset = end;
                  row_offset += 1;
-diff -ruN --exclude=target a/gpui-base/src/input/base/movement.rs b/gpui-base/src/input/base/movement.rs
---- a/gpui-base/src/input/base/movement.rs	2006-07-24 03:21:28
+@@ -3625,11 +3637,12 @@
+         // A text area starts each paragraph at the edge it reads from, the way
+         // a native text view's natural alignment does; a field and a code
+         // editor keep one alignment for the whole.
++        let neutral_rtl = crate::neutral_paragraph_is_rtl(cx);
+         for line in &mut lines {
+             line.align = if state.is_single_line() || state.is_code_editor() {
+                 state.text_align
+             } else {
+-                line.start_align()
++                line.start_align(neutral_rtl)
+             };
+         }
+ 
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/movement.rs b/gpui-base/src/input/base/movement.rs
+--- a/gpui-base/src/input/base/movement.rs	2026-12-03 17:03:12
 +++ b/gpui-base/src/input/base/movement.rs	2026-11-29 00:12:10
 @@ -294,7 +294,12 @@
      /// reads from the right, so Right moves back toward its start. Source code
@@ -63,8 +77,8 @@ diff -ruN --exclude=target a/gpui-base/src/input/base/movement.rs b/gpui-base/sr
      }
  
      pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
-diff -ruN --exclude=target a/gpui-base/src/input/base/selection.rs b/gpui-base/src/input/base/selection.rs
---- a/gpui-base/src/input/base/selection.rs	2006-07-24 03:21:28
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/base/selection.rs b/gpui-base/src/input/base/selection.rs
+--- a/gpui-base/src/input/base/selection.rs	2026-12-03 17:03:12
 +++ b/gpui-base/src/input/base/selection.rs	2026-11-29 00:12:10
 @@ -19,6 +19,35 @@
  }
@@ -102,8 +116,8 @@ diff -ruN --exclude=target a/gpui-base/src/input/base/selection.rs b/gpui-base/s
      /// Select the word at the given offset on double-click.
      ///
      /// The offset is the UTF-8 offset.
-diff -ruN --exclude=target a/gpui-base/src/input/editor/display_map/inline_line.rs b/gpui-base/src/input/editor/display_map/inline_line.rs
---- a/gpui-base/src/input/editor/display_map/inline_line.rs	2006-07-24 03:21:28
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/editor/display_map/inline_line.rs b/gpui-base/src/input/editor/display_map/inline_line.rs
+--- a/gpui-base/src/input/editor/display_map/inline_line.rs	2026-12-03 17:03:12
 +++ b/gpui-base/src/input/editor/display_map/inline_line.rs	2026-11-29 00:06:31
 @@ -72,6 +72,13 @@
              }
@@ -119,8 +133,101 @@ diff -ruN --exclude=target a/gpui-base/src/input/editor/display_map/inline_line.
      pub(crate) fn closest_index_for_x(&self, x: Pixels) -> usize {
          match &self.content {
              Content::Text(line) => line.closest_index_for_x(x),
-diff -ruN --exclude=target a/gpui-base/src/text/selection.rs b/gpui-base/src/text/selection.rs
---- a/gpui-base/src/text/selection.rs	2006-07-24 03:21:28
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
+--- a/gpui-base/src/input/editor/display_map/text_wrapper.rs	2026-12-03 17:03:12
++++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs	2026-12-03 17:00:26
+@@ -1394,13 +1394,19 @@
+ 
+     /// The edge a paragraph starts at: the right for one whose first strong
+     /// character reads right to left (UAX #9, P2 and P3), else the left.
+-    pub(crate) fn start_align(&self) -> TextAlign {
++    pub(crate) fn start_align(&self, neutral_rtl: bool) -> TextAlign {
+         let direction = self
+             .wrapped_lines
+             .iter()
+             .map(|row| unicode_bidi::get_base_direction(row.text.as_ref()))
+             .find(|direction| *direction != unicode_bidi::Direction::Mixed);
+-        if direction == Some(unicode_bidi::Direction::Rtl) {
++        // No strong letter yet: the chosen keyboard decides (KAFZOON Studio patch).
++        let rtl = match direction {
++            Some(unicode_bidi::Direction::Rtl) => true,
++            Some(_) => false,
++            None => neutral_rtl,
++        };
++        if rtl {
+             TextAlign::Right
+         } else {
+             TextAlign::Left
+@@ -2595,8 +2601,8 @@
+         // Arabic-Indic digits are weak, so the first strong character decides.
+         let mut arabic = LineLayout::new()
+             .inline_lines(smallvec::smallvec![row("١٢ مرحبا", 60.), row("hello", 40.)]);
+-        assert_eq!(arabic.start_align(), TextAlign::Right);
+-        arabic.align = arabic.start_align();
++        assert_eq!(arabic.start_align(false), TextAlign::Right);
++        arabic.align = arabic.start_align(false);
+         assert_eq!(
+             arabic.row_x(0, px(100.)),
+             px(40.),
+@@ -2605,9 +2611,9 @@
+         assert_eq!(arabic.row_x(1, px(100.)), px(60.));
+ 
+         let english = LineLayout::new().inline_lines(smallvec::smallvec![row("hi مرحبا", 60.)]);
+-        assert_eq!(english.start_align(), TextAlign::Left);
++        assert_eq!(english.start_align(false), TextAlign::Left);
+         let neutral = LineLayout::new().inline_lines(smallvec::smallvec![row("12 !", 30.)]);
+-        assert_eq!(neutral.start_align(), TextAlign::Left);
++        assert_eq!(neutral.start_align(false), TextAlign::Left);
+     }
+ 
+     #[test]
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/layout_direction.rs b/gpui-base/src/layout_direction.rs
+--- a/gpui-base/src/layout_direction.rs	2026-12-03 17:03:12
++++ b/gpui-base/src/layout_direction.rs	2026-12-03 17:00:26
+@@ -34,6 +34,27 @@
+ 
+ impl Global for GlobalLayoutDirection {}
+ 
++#[derive(Clone, Copy)]
++struct GlobalNeutralRtl(bool);
++
++impl Global for GlobalNeutralRtl {}
++
++/// Whether a paragraph with no strong letter yet (an empty line, digits, emoji) in a text area
++/// starts at the right. An application sets it from the chosen keyboard language. Default: no.
++/// (KAFZOON Studio patch: a new line typed with the Arabic keyboard began at the left.)
++pub fn neutral_paragraph_is_rtl(cx: &App) -> bool {
++    cx.try_global::<GlobalNeutralRtl>().is_some_and(|g| g.0)
++}
++
++/// See [`neutral_paragraph_is_rtl`]. Redraws the windows when the value changes.
++pub fn set_neutral_paragraph_rtl(rtl: bool, cx: &mut App) {
++    if cx.try_global::<GlobalNeutralRtl>().map(|g| g.0) == Some(rtl) {
++        return;
++    }
++    cx.set_global(GlobalNeutralRtl(rtl));
++    cx.refresh_windows();
++}
++
+ impl LayoutDirection {
+     /// Whether this is [`LayoutDirection::Rtl`].
+     pub fn is_rtl(self) -> bool {
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/lib.rs b/gpui-base/src/lib.rs
+--- a/gpui-base/src/lib.rs	2026-12-03 17:03:12
++++ b/gpui-base/src/lib.rs	2026-12-03 17:00:26
+@@ -129,7 +129,9 @@
+ pub use hover_card::{HoverCard, HoverCardState};
+ pub use index_path::IndexPath;
+ pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
+-pub use layout_direction::{LayoutDirection, LogicalStyledExt};
++pub use layout_direction::{
++    LayoutDirection, LogicalStyledExt, neutral_paragraph_is_rtl, set_neutral_paragraph_rtl,
++};
+ pub use link::{Link, LinkStyles};
+ pub use list_settings::ListSettings;
+ #[cfg(all(target_os = "macos", not(test)))]
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/text/selection.rs b/gpui-base/src/text/selection.rs
+--- a/gpui-base/src/text/selection.rs	2026-12-03 17:03:12
 +++ b/gpui-base/src/text/selection.rs	2026-11-29 00:08:16
 @@ -26,6 +26,8 @@
          // Vietnamese
@@ -131,8 +238,8 @@ diff -ruN --exclude=target a/gpui-base/src/text/selection.rs b/gpui-base/src/tex
  }
  
  impl From<char> for CharType {
-diff -ruN --exclude=target a/gpui-base/src/text_boundary.rs b/gpui-base/src/text_boundary.rs
---- a/gpui-base/src/text_boundary.rs	2006-07-24 03:21:28
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-base/src/text_boundary.rs b/gpui-base/src/text_boundary.rs
+--- a/gpui-base/src/text_boundary.rs	2026-12-03 17:03:12
 +++ b/gpui-base/src/text_boundary.rs	2026-11-29 00:12:10
 @@ -1,5 +1,45 @@
  use std::ops::Range;

@@ -35,7 +35,7 @@ Also: in a right-to-left line CoreText hangs trailing spaces left of the origin 
 while counting them in the width; GPUI lays glyphs out from x = 0, so a typed space showed as a
 gap on the right of Arabic text (and the text jumped left). The line is shifted to start at 0.
 
-## gpui-base.patch (6 files)
+## gpui-base.patch (9 files)
 - `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
   word characters (before, each letter was its own "word": double-click picked one letter).
   Arabic punctuation stays outside words. Unit test: `arabic_tests`.
@@ -43,6 +43,12 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   span (it was one rectangle from the start's x to the end's x, wrong when start is right of end).
 - `input/base/selection.rs`, `movement.rs`: Left/Right (also with word and Shift) mirror by the
   direction of the text at the caret, not only by the global layout direction.
+- `layout_direction.rs`, `lib.rs`, `input/editor/display_map/text_wrapper.rs`, `input/base/element.rs`:
+  in a text area each paragraph aligns by its first strong letter; a paragraph with none yet
+  (a new empty line, digits, emoji) now follows the keyboard: `set_neutral_paragraph_rtl(bool, cx)`
+  (global, default false). Before, it always started at the left, so a new line typed with the
+  Arabic keyboard had its caret on the left. The app sets it from the keyboard language
+  (`crates/app/src/inbox.rs`, `watch_keyboard`).
 
 ## Not done
 - Hit-testing inside wrapped right-to-left text (`WrappedLineLayout::index_for_position`) still
@@ -51,6 +57,8 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
 - At a boundary between an Arabic and a Latin run the caret direction is decided by the
   neighbouring letters, not by a full bidi map; arrows can pause or jump there.
 - Field alignment (right when the first strong letter is RTL; while there is no letter, the
-  direction of the chosen keyboard) is done by the app, not the library: `Input` takes it from
-  the element style (`crates/app/src/inbox.rs`, `answer_box`; keyboard: `crates/app/src/keyboard.rs`).
+  direction of the chosen keyboard): a single-line field takes it from the element style
+  (`crates/app/src/inbox.rs`, `answer_box`); a text area decides per paragraph in the library,
+  with the keyboard from `set_neutral_paragraph_rtl`. Keyboard detection (`crates/app/src/keyboard.rs`)
+  is macOS only.
 - Only checked by hand on macOS and by one unit test; no automated tests for the layout part.
