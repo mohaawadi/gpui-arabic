@@ -14,6 +14,12 @@ bidi embedding level of its first character (`bidi_levels`), not an inference fr
 so the logic no longer depends on how the platform orders glyphs (checked on macOS only). Without
 the line's text the old neighbour inference remains as a fallback. Effect: the caret between two
 digits inside Arabic text sat after the second digit; now between them.
+- At a boundary between runs of different direction a caret index has two valid places (the end
+  of one run, the start of the next). `x_in_clusters` picks the edge of the embedded run (the one
+  whose direction differs from the paragraph's): before it at its start, after it at its end.
+  Before, the caret after a digit or a Latin word inside Arabic text jumped to the far side of
+  the word (measured on «ولدي الصغير لديه ٢ macbook air 2 و bike 2»). Still no caret affinity,
+  so Left/Right across such a boundary still jump once, as in other editors.
 CoreText gives glyphs in visual order; inside a right-to-left run the byte index falls as x grows.
 `LineLayout` assumed the opposite, so clicks, the caret and the selection were wrong in Arabic.
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph

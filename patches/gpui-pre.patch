@@ -1,6 +1,6 @@
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/Cargo.toml b/gpui-pre/Cargo.toml
---- a/gpui-pre/Cargo.toml	2026-12-03 17:13:04
-+++ b/gpui-pre/Cargo.toml	2026-12-03 17:05:28
+--- a/gpui-pre/Cargo.toml	2026-12-03 17:22:35
++++ b/gpui-pre/Cargo.toml	2026-12-03 17:17:34
 @@ -558,6 +558,9 @@
  [dependencies.ttf-parser]
  version = "0.25"
@@ -12,7 +12,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  version = "1.10"
  
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/text_system/line.rs b/gpui-pre/src/text_system/line.rs
---- a/gpui-pre/src/text_system/line.rs	2026-12-03 17:13:04
+--- a/gpui-pre/src/text_system/line.rs	2026-12-03 17:22:35
 +++ b/gpui-pre/src/text_system/line.rs	2026-11-29 00:45:10
 @@ -50,6 +50,22 @@
  }
@@ -112,9 +112,9 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                  prev_glyph_position = glyph.position;
  
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/src/text_system/line_layout.rs
---- a/gpui-pre/src/text_system/line_layout.rs	2026-12-03 17:13:04
-+++ b/gpui-pre/src/text_system/line_layout.rs	2026-12-03 17:12:25
-@@ -57,6 +57,51 @@
+--- a/gpui-pre/src/text_system/line_layout.rs	2026-12-03 17:22:35
++++ b/gpui-pre/src/text_system/line_layout.rs	2026-12-03 17:21:25
+@@ -57,6 +57,53 @@
      pub is_emoji: bool,
  }
  
@@ -161,12 +161,14 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +    x0: Pixels,
 +    x1: Pixels,
 +    rtl: bool,
++    /// Whether the paragraph reads right to left.
++    para_rtl: bool,
 +}
 +
  impl LineLayout {
      /// The index for the character at the given x coordinate
      pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
-@@ -77,6 +122,15 @@
+@@ -77,6 +124,15 @@
      /// closest_index_for_x returns the character boundary closest to the given x coordinate
      /// (e.g. to handle aligning up/down arrow keys)
      pub fn closest_index_for_x(&self, x: Pixels) -> usize {
@@ -182,7 +184,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mut prev_index = 0;
          let mut prev_x = px(0.);
  
-@@ -107,6 +161,16 @@
+@@ -107,6 +163,16 @@
  
      /// The x position of the character at the given index
      pub fn x_for_index(&self, index: usize) -> Pixels {
@@ -199,7 +201,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          for run in &self.runs {
              for glyph in &run.glyphs {
                  if glyph.index >= index {
-@@ -117,6 +181,212 @@
+@@ -117,6 +183,233 @@
          self.width
      }
  
@@ -248,6 +250,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +                    x0: glyph.position.x,
 +                    x1: glyph.position.x,
 +                    rtl: false,
++                    para_rtl: false,
 +                }),
 +            }
 +        }
@@ -275,6 +278,16 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +                }
 +            };
 +        }
++        let para_rtl = match text.filter(|t| !t.is_empty()) {
++            Some(t) => unicode_bidi::BidiInfo::new(t, None)
++                .paragraphs
++                .first()
++                .map_or(false, |p| p.level.is_rtl()),
++            None => self.is_rtl_paragraph(),
++        };
++        for cluster in clusters.iter_mut() {
++            cluster.para_rtl = para_rtl;
++        }
 +        // A cluster ends where the next one, in logical order, begins.
 +        let mut starts: Vec<usize> = clusters.iter().map(|c| c.start_ix).collect();
 +        starts.sort_unstable();
@@ -289,14 +302,24 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +    /// The x of the caret at byte `index`: the edge of the cluster it sits before, or else of
 +    /// the one it sits after. `None` when the index is inside a cluster.
 +    fn x_in_clusters(clusters: &[BidiCluster], index: usize) -> Option<Pixels> {
-+        if let Some(c) = clusters.iter().find(|c| c.start_ix == index) {
-+            return Some(if c.rtl { c.x1 } else { c.x0 });
++        let next = clusters.iter().find(|c| c.start_ix == index);
++        // The cluster that ends here, or that holds the index (between a letter and its marks).
++        let prev = clusters.iter().find(|c| c.start_ix < index && index <= c.end_ix);
++        let trailing = |c: &BidiCluster| if c.rtl { c.x0 } else { c.x1 };
++        let leading = |c: &BidiCluster| if c.rtl { c.x1 } else { c.x0 };
++        match (prev, next) {
++            // Between runs of different direction the two edges are far apart on screen. The
++            // caret goes to the edge of the embedded run (the one whose direction differs from
++            // the paragraph's): before it, at its start; after it, at its end. So after typing
++            // a digit or a Latin word inside Arabic text the caret stays after it.
++            // (KAFZOON Studio patch.)
++            (Some(prev), Some(next)) if prev.rtl != next.rtl => {
++                if next.rtl != next.para_rtl { Some(leading(next)) } else { Some(trailing(prev)) }
++            }
++            (_, Some(next)) => Some(leading(next)),
++            (Some(prev), None) => Some(trailing(prev)),
++            (None, None) => None,
 +        }
-+        // At a cluster's end, or inside it (between a letter and its marks): its trailing edge.
-+        if let Some(c) = clusters.iter().find(|c| c.start_ix < index && index <= c.end_ix) {
-+            return Some(if c.rtl { c.x0 } else { c.x1 });
-+        }
-+        None
 +    }
 +
 +    /// The caret position (byte index) nearest to `x`.
@@ -412,7 +435,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      /// The corresponding Font at the given index
      pub fn font_id_for_index(&self, index: usize) -> Option<FontId> {
          for run in &self.runs {
-@@ -198,6 +468,9 @@
+@@ -198,6 +491,9 @@
          max_lines: Option<usize>,
          scratch: &mut WrapScratch,
      ) -> SmallVec<[WrapBoundary; 1]> {
@@ -422,7 +445,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mut boundaries = SmallVec::new();
          let mut current_segment: Option<Range<usize>> = None;
          let mut last_candidate_ix = None;
-@@ -1070,5 +1343,42 @@
+@@ -1070,5 +1366,42 @@
  
          let positions = glyph_x_positions(&layout);
          assert_eq!(positions, vec![0.5, 0.5]);
@@ -466,7 +489,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  }
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
---- a/gpui-pre/src/window.rs	2026-12-03 17:13:04
+--- a/gpui-pre/src/window.rs	2026-12-03 17:22:35
 +++ b/gpui-pre/src/window.rs	2026-11-29 01:42:39
 @@ -4032,6 +4032,14 @@
          profiling::finish_frame!();

@@ -100,6 +100,8 @@ struct BidiCluster {
     x0: Pixels,
     x1: Pixels,
     rtl: bool,
+    /// Whether the paragraph reads right to left.
+    para_rtl: bool,
 }
 
 impl LineLayout {
@@ -226,6 +228,7 @@ impl LineLayout {
                     x0: glyph.position.x,
                     x1: glyph.position.x,
                     rtl: false,
+                    para_rtl: false,
                 }),
             }
         }
@@ -253,6 +256,16 @@ impl LineLayout {
                 }
             };
         }
+        let para_rtl = match text.filter(|t| !t.is_empty()) {
+            Some(t) => unicode_bidi::BidiInfo::new(t, None)
+                .paragraphs
+                .first()
+                .map_or(false, |p| p.level.is_rtl()),
+            None => self.is_rtl_paragraph(),
+        };
+        for cluster in clusters.iter_mut() {
+            cluster.para_rtl = para_rtl;
+        }
         // A cluster ends where the next one, in logical order, begins.
         let mut starts: Vec<usize> = clusters.iter().map(|c| c.start_ix).collect();
         starts.sort_unstable();
@@ -267,14 +280,24 @@ impl LineLayout {
     /// The x of the caret at byte `index`: the edge of the cluster it sits before, or else of
     /// the one it sits after. `None` when the index is inside a cluster.
     fn x_in_clusters(clusters: &[BidiCluster], index: usize) -> Option<Pixels> {
-        if let Some(c) = clusters.iter().find(|c| c.start_ix == index) {
-            return Some(if c.rtl { c.x1 } else { c.x0 });
+        let next = clusters.iter().find(|c| c.start_ix == index);
+        // The cluster that ends here, or that holds the index (between a letter and its marks).
+        let prev = clusters.iter().find(|c| c.start_ix < index && index <= c.end_ix);
+        let trailing = |c: &BidiCluster| if c.rtl { c.x0 } else { c.x1 };
+        let leading = |c: &BidiCluster| if c.rtl { c.x1 } else { c.x0 };
+        match (prev, next) {
+            // Between runs of different direction the two edges are far apart on screen. The
+            // caret goes to the edge of the embedded run (the one whose direction differs from
+            // the paragraph's): before it, at its start; after it, at its end. So after typing
+            // a digit or a Latin word inside Arabic text the caret stays after it.
+            // (KAFZOON Studio patch.)
+            (Some(prev), Some(next)) if prev.rtl != next.rtl => {
+                if next.rtl != next.para_rtl { Some(leading(next)) } else { Some(trailing(prev)) }
+            }
+            (_, Some(next)) => Some(leading(next)),
+            (Some(prev), None) => Some(trailing(prev)),
+            (None, None) => None,
         }
-        // At a cluster's end, or inside it (between a letter and its marks): its trailing edge.
-        if let Some(c) = clusters.iter().find(|c| c.start_ix < index && index <= c.end_ix) {
-            return Some(if c.rtl { c.x0 } else { c.x1 });
-        }
-        None
     }
 
     /// The caret position (byte index) nearest to `x`.
