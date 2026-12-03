@@ -9,8 +9,11 @@ against the published crates (`diff -ruN`), so they can be reviewed or sent upst
 ## gpui-pre.patch (`src/text_system/line_layout.rs`, `line.rs`, `window.rs`, `Cargo.toml`)
 Letter direction (`is_rtl_letter`, `strong_direction`) comes from the Unicode bidi classes (L, R, AL)
 of the `unicode-bidi` crate, no hand-written ranges. Test: `bidi_tests` (run it in a standalone crate:
-the vendored crate's dev-dependencies are not in the workspace). Still to do: take cluster directions
-from the bidi embedding levels instead of the glyph order.
+the vendored crate's dev-dependencies are not in the workspace). A cluster's direction is the
+bidi embedding level of its first character (`bidi_levels`), not an inference from the glyph order,
+so the logic no longer depends on how the platform orders glyphs (checked on macOS only). Without
+the line's text the old neighbour inference remains as a fallback. Effect: the caret between two
+digits inside Arabic text sat after the second digit; now between them.
 CoreText gives glyphs in visual order; inside a right-to-left run the byte index falls as x grows.
 `LineLayout` assumed the opposite, so clicks, the caret and the selection were wrong in Arabic.
 - `closest_index_for_x` and `x_for_index` know each cluster's direction (lines with no RTL glyph

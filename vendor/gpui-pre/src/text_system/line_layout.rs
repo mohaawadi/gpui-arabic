@@ -87,16 +87,10 @@ fn is_combining_mark(c: char) -> bool {
     )
 }
 
-/// `Some(true)` for a strong right-to-left character, `Some(false)` for a strong left-to-right
-/// one, `None` for digits, spaces, punctuation, marks and emoji (they take their neighbours'
-/// direction). Unicode bidi classes L / R / AL.
-fn strong_direction(c: char) -> Option<bool> {
-    use unicode_bidi::{bidi_class, BidiClass};
-    match bidi_class(c) {
-        BidiClass::R | BidiClass::AL => Some(true),
-        BidiClass::L => Some(false),
-        _ => None,
-    }
+/// The Unicode bidi embedding level of every byte of `text` (UAX #9; the paragraph direction
+/// is its first strong letter). Odd levels read right to left.
+fn bidi_levels(text: &str) -> Vec<unicode_bidi::Level> {
+    unicode_bidi::BidiInfo::new(text, None).levels
 }
 
 /// One shaped cluster of a line, see [`LineLayout::bidi_clusters`].
@@ -243,19 +237,21 @@ impl LineLayout {
                 self.width
             };
         }
-        // Direction: the cluster's own letter when the text is known and the letter is a
-        // strong one, else the neighbours in visual order.
+        // Direction: with the text at hand, the Unicode bidi embedding level of the cluster's
+        // first character (UAX #9, from `unicode-bidi`): odd levels read right to left. This
+        // needs nothing from the platform's glyph order. Without the text, or for an index the
+        // levels do not cover, fall back to the neighbours in visual order.
+        let levels = text.filter(|t| !t.is_empty()).map(bidi_levels);
         for i in 0..count {
             let here = clusters[i].start_ix;
-            let own = text
-                .and_then(|t| t.get(here..))
-                .and_then(|rest| rest.chars().next())
-                .and_then(strong_direction);
-            clusters[i].rtl = own.unwrap_or_else(|| {
-                let next_smaller = i + 1 < count && clusters[i + 1].start_ix < here;
-                let prev_larger = i > 0 && clusters[i - 1].start_ix > here;
-                next_smaller || prev_larger
-            });
+            clusters[i].rtl = match levels.as_ref().and_then(|levels| levels.get(here)) {
+                Some(level) => level.is_rtl(),
+                None => {
+                    let next_smaller = i + 1 < count && clusters[i + 1].start_ix < here;
+                    let prev_larger = i > 0 && clusters[i - 1].start_ix > here;
+                    next_smaller || prev_larger
+                }
+            };
         }
         // A cluster ends where the next one, in logical order, begins.
         let mut starts: Vec<usize> = clusters.iter().map(|c| c.start_ix).collect();
@@ -1352,17 +1348,37 @@ mod tests {
 
 #[cfg(test)]
 mod bidi_tests {
-    use super::{is_rtl_letter, strong_direction};
+    use super::{bidi_levels, is_rtl_letter};
+
+    /// Whether the character starting at `at` in `text` reads right to left.
+    fn rtl_at(text: &str, at: &str) -> bool {
+        bidi_levels(text)[text.find(at).unwrap()].is_rtl()
+    }
 
     #[test]
-    fn strong_directions_follow_unicode_bidi_classes() {
-        for c in "مرحباأإآء".chars() { assert_eq!(strong_direction(c), Some(true), "{c}"); }
-        for c in "שלום".chars() { assert_eq!(strong_direction(c), Some(true), "{c}"); }
-        for c in "abcXYZé中".chars() { assert_eq!(strong_direction(c), Some(false), "{c}"); }
-        // Neutral: digits (also Arabic-Indic), space, punctuation (also Arabic), marks, emoji.
-        for c in "12٣ ,.،😍\u{0651}\u{064B}".chars() { assert_eq!(strong_direction(c), None, "{c:?}"); }
-        // The Arabic question mark is class AL (strong right to left) in Unicode.
-        assert_eq!(strong_direction('؟'), Some(true));
-        assert!(is_rtl_letter('م') && !is_rtl_letter('m') && !is_rtl_letter('٣'));
+    fn letter_classes() {
+        assert!(is_rtl_letter('م') && is_rtl_letter('ש') && is_rtl_letter('؟'));
+        assert!(!is_rtl_letter('m') && !is_rtl_letter('٣') && !is_rtl_letter('😍'));
+    }
+
+    #[test]
+    fn levels_of_arabic_text() {
+        // A lone Arabic letter has no neighbour, yet it is right to left.
+        assert!(rtl_at("م", "م"));
+        // Arabic paragraph with a Latin word and digits: the word and the digits run left to right.
+        let t = "مرحبا iPhone 12 قفزون";
+        assert!(rtl_at(t, "مرحبا"));
+        assert!(!rtl_at(t, "iPhone"));
+        assert!(!rtl_at(t, "12"));
+        assert!(rtl_at(t, "قفزون"));
+        // The space between two Arabic words reads with them.
+        assert!(rtl_at("مرحبا قفزون", " "));
+        // Marks follow their letter.
+        assert!(rtl_at("أحمّل", "\u{0651}"));
+        // Latin paragraph with an Arabic word: the Arabic word is right to left, the rest is not.
+        let u = "Hello مرحبا world";
+        assert!(!rtl_at(u, "Hello") && rtl_at(u, "مرحبا") && !rtl_at(u, "world"));
+        // Trailing space after Arabic text (the typed-space case).
+        assert!(rtl_at("مرحبا ", " "));
     }
 }
