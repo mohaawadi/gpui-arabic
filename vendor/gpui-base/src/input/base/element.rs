@@ -3637,11 +3637,12 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> Element for TextElement<M, R
         // A text area starts each paragraph at the edge it reads from, the way
         // a native text view's natural alignment does; a field and a code
         // editor keep one alignment for the whole.
+        let neutral_rtl = crate::neutral_paragraph_is_rtl(cx);
         for line in &mut lines {
             line.align = if state.is_single_line() || state.is_code_editor() {
                 state.text_align
             } else {
-                line.start_align()
+                line.start_align(neutral_rtl)
             };
         }
 

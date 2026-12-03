@@ -34,6 +34,27 @@ struct GlobalLayoutDirection(LayoutDirection);
 
 impl Global for GlobalLayoutDirection {}
 
+#[derive(Clone, Copy)]
+struct GlobalNeutralRtl(bool);
+
+impl Global for GlobalNeutralRtl {}
+
+/// Whether a paragraph with no strong letter yet (an empty line, digits, emoji) in a text area
+/// starts at the right. An application sets it from the chosen keyboard language. Default: no.
+/// (KAFZOON Studio patch: a new line typed with the Arabic keyboard began at the left.)
+pub fn neutral_paragraph_is_rtl(cx: &App) -> bool {
+    cx.try_global::<GlobalNeutralRtl>().is_some_and(|g| g.0)
+}
+
+/// See [`neutral_paragraph_is_rtl`]. Redraws the windows when the value changes.
+pub fn set_neutral_paragraph_rtl(rtl: bool, cx: &mut App) {
+    if cx.try_global::<GlobalNeutralRtl>().map(|g| g.0) == Some(rtl) {
+        return;
+    }
+    cx.set_global(GlobalNeutralRtl(rtl));
+    cx.refresh_windows();
+}
+
 impl LayoutDirection {
     /// Whether this is [`LayoutDirection::Rtl`].
     pub fn is_rtl(self) -> bool {
