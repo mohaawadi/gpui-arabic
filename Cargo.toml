@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["gpui-arabic", "example"]
+members = ["gpui-arabic", "example", "checks"]
 # The patched crates are the published crates plus patches/*.patch, not members:
 # their dev-dependencies and tests are not resolved here.
 exclude = ["gpui-pre", "gpui-pre-apple", "gpui-base"]

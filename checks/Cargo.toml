@@ -1,0 +1,11 @@
+[package]
+name = "arabic-checks"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Arabic behaviour checks for GPUI (real CoreText, a test window, nothing on screen). Run by ../upgrade.sh against the published crates and against the patched ones."
+
+[dependencies]
+# upgrade.sh rewrites these two versions when it checks another gpui-kit.
+gpui-kit = { version = "=0.11.0", features = ["component", "test-support"] }
+gpui-pre-apple = "=0.3.14"

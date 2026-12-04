@@ -82,19 +82,50 @@ the local copy instead, e.g. `gpui-pre = { path = "../gpui-arabic/gpui-pre" }` a
 
 Release:
 
-1. `cargo test -p gpui-arabic` and try `cargo run -p gpui-arabic-example`.
+1. `cargo run -p arabic-checks` (all must pass), `cargo test -p gpui-arabic`, and try
+   `cargo run -p gpui-arabic-example`.
 2. `./patches/regenerate.sh`, and describe the change in `patches/README.md`.
 3. Commit, `git tag v0.1.1`, `git push --follow-tags`.
 4. In each app, change the tag on the four lines.
 
-## Move to a newer GPUI Kit
+## Arabic checks
 
-1. Find the versions of `gpui-pre`, `gpui-pre-apple` and `gpui-base` the new gpui-kit asks for.
-2. Download them (`https://static.crates.io/crates/<name>/<name>-<version>.crate`, a tar.gz),
-   replace the three directories with them, and apply the patches from the repository root:
-   `patch -p1 < patches/gpui-pre.patch` (the same for the other two); fix what does not apply.
-3. Change `=0.11.0` in `gpui-arabic/Cargo.toml`, `example/Cargo.toml` and this README, build,
-   check the example, regenerate the patches, release with a new minor version (`v0.2.0`).
+`checks/` (`cargo run -p arabic-checks`) tests what a user sees, with real CoreText shaping and
+a test window, nothing on screen (macOS): the caret, clicks, digits and marks in Arabic text,
+the height of tanween, a trailing space, Left/Right across mixed Arabic / English text, Alt+Right
+by word, double-click on a word, Shift+Left. Each prints `CHECK <id> pass|fail`. They use only
+API the published crates have too, so they also run without the patches: there they fail, one
+for each bug the patches fix (`patches/README.md`, "Checks").
+
+## Move to a newer GPUI Kit: `./upgrade.sh`
+
+GPUI Kit publishes a version every week or so, and each needs its own patched crates.
+
+```sh
+./upgrade.sh                  # the newest gpui-kit: what changed for Arabic (changes nothing)
+./upgrade.sh check 0.12.0     # the same for a given version
+./upgrade.sh apply 0.12.0     # move this repository to it
+```
+
+`check` says, for that version:
+
+1. which `gpui-pre`, `gpui-pre-apple` and `gpui-base` it brings;
+2. **whether upstream has fixed Arabic**: the Arabic checks against the crates as published,
+   without the patches. A check that passes there is printed `FIXED UPSTREAM`: that patch is no
+   longer needed (exit code 3). When all pass, GPUI handles Arabic and this repository is down
+   to the `gpui-arabic` helpers;
+3. whether each file of `patches/*.patch` applies, conflicts, or is already in the published
+   code word for word;
+4. whether all checks pass with the patches applied.
+
+`apply` replaces the three crates by the published ones, applies the patches and, unless some
+part conflicts (left as `*.rej` to redo by hand, then `./upgrade.sh finish 0.12.0`), updates the
+version pins here, builds, runs the checks, writes the patches again and prints the release
+commands. It needs a clean working tree.
+
+A newer GPUI may need a newer Rust; the script says so (`rustup update stable`, or
+`RUSTUP_TOOLCHAIN=1.100.1 ./upgrade.sh ...` to try one without changing the default). Its
+builds go to `target/upgrade/` (about 2.5 GB, without debug info).
 
 ## License
 

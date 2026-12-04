@@ -1,8 +1,9 @@
 # Arabic / RTL fixes for GPUI
 
-Patched copies of `gpui-pre` 0.3.14 (Zed's GPUI), `gpui-pre-apple` 0.3.14 (its macOS text
-system) and `gpui-base` 0.11.0 (GPUI Kit's input) are the directories `gpui-pre/`,
-`gpui-pre-apple/` and `gpui-base/` of this repository; an app puts them in place of the crates.io
+Patched copies of `gpui-pre` (Zed's GPUI), `gpui-pre-apple` (its macOS text system) and
+`gpui-base` (GPUI Kit's input), now gpui-pre 0.3.14, gpui-pre-apple 0.3.14, gpui-base 0.11.0
+(for gpui-kit 0.11.0), are the directories `gpui-pre/`, `gpui-pre-apple/` and `gpui-base/` of this
+repository; an app puts them in place of the crates.io
 versions through `[patch.crates-io]` (see `../README.md`).
 All are Apache-2.0 (`*/LICENSE-APACHE`). The `.patch` files here are the differences against the
 published crates (`diff -ruN`), so they can be reviewed or sent upstream. After changing a patched
@@ -102,6 +103,29 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   character or word, from either end, in Arabic and English paragraphs. Paragraphs with no
   right-to-left text keep the upstream behaviour.
 
+## Checks
+`../checks` tests each fix by what a user sees, through API the published crates have too, so
+`../upgrade.sh` can run it without the patches and tell which fix is upstream. Against the
+published 0.11 and 0.12 crates all ten fail; with the patches all pass. When a check passes
+without the patches, the part named here can go:
+
+| check                 | fix (patch, part)                                                        |
+| --------------------- | ------------------------------------------------------------------------ |
+| `caret-arabic`        | gpui-pre: `x_for_index` knows each cluster's direction                   |
+| `click-arabic`        | gpui-pre: `closest_index_for_x` knows each cluster's direction           |
+| `digits-in-arabic`    | gpui-pre: cluster direction from bidi embedding levels; edge of the embedded run |
+| `mark-with-letter`    | gpui-pre: combining marks belong to their letter's cluster               |
+| `mark-height`         | gpui-pre-apple: the glyph y offset is negated                            |
+| `trailing-space-rtl`  | gpui-pre-apple: a right-to-left line is shifted to start at x = 0        |
+| `arrows-mixed`        | gpui-base: visual arrows, caret affinity (with gpui-pre `visual_neighbor`) |
+| `word-move-arabic`    | gpui-base: visual word moves                                             |
+| `double-click-word`   | gpui-base: Arabic letters, marks and digits are word characters          |
+| `shift-select-arabic` | gpui-base: selection by keyboard in reading order                        |
+
+No check yet (they need painting or the patches' own API): wrapping of right-to-left
+paragraphs, the selection painted per visual span, a new empty line following the keyboard.
+For these `upgrade.sh` only says whether the patch text is already in the published code.
+
 ## Not done
 - Hit-testing inside wrapped right-to-left text (`WrappedLineLayout::index_for_position`) still
   assumes top-down chunks: clicking into a wrapped Arabic label would pick the wrong line. The
@@ -113,4 +137,4 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   (`gpui_arabic::aligned_input`); a text area decides per paragraph in the library, with the
   keyboard from `set_neutral_paragraph_rtl`. Keyboard detection (`gpui-arabic/src/keyboard.rs`)
   is macOS only.
-- Only checked by hand on macOS and by one unit test; no automated tests for the layout part.
+- Checked on macOS only (by hand, by the unit tests, by `../checks`).
