@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["gpui-arabic", "example"]
+# The patched crates are the published crates plus patches/*.patch, not members:
+# their dev-dependencies and tests are not resolved here.
+exclude = ["gpui-pre", "gpui-pre-apple", "gpui-base"]
+
+# Inside this repository the patched copies are used from here. An app does the same with
+# `git = ...` (see README.md).
+[patch.crates-io]
+gpui-pre = { path = "gpui-pre" }
+gpui-pre-apple = { path = "gpui-pre-apple" }
+gpui-base = { path = "gpui-base" }

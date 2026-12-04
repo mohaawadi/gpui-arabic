@@ -1,6 +1,6 @@
-diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/Cargo.toml b/gpui-pre/Cargo.toml
---- a/gpui-pre/Cargo.toml	2026-12-03 18:07:34
-+++ b/gpui-pre/Cargo.toml	2026-12-03 17:17:34
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre/Cargo.toml b/gpui-pre/Cargo.toml
+--- a/gpui-pre/Cargo.toml
++++ b/gpui-pre/Cargo.toml
 @@ -558,6 +558,9 @@
  [dependencies.ttf-parser]
  version = "0.25"
@@ -11,9 +11,9 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  [dependencies.unicode-segmentation]
  version = "1.10"
  
-diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/text_system/line.rs b/gpui-pre/src/text_system/line.rs
---- a/gpui-pre/src/text_system/line.rs	2026-12-03 18:07:34
-+++ b/gpui-pre/src/text_system/line.rs	2026-12-03 17:36:37
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre/src/text_system/line.rs b/gpui-pre/src/text_system/line.rs
+--- a/gpui-pre/src/text_system/line.rs
++++ b/gpui-pre/src/text_system/line.rs
 @@ -50,6 +50,38 @@
  }
  
@@ -127,9 +127,9 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                  }
                  prev_glyph_position = glyph.position;
  
-diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/src/text_system/line_layout.rs
---- a/gpui-pre/src/text_system/line_layout.rs	2026-12-03 18:07:34
-+++ b/gpui-pre/src/text_system/line_layout.rs	2026-12-03 18:04:32
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre/src/text_system/line_layout.rs b/gpui-pre/src/text_system/line_layout.rs
+--- a/gpui-pre/src/text_system/line_layout.rs
++++ b/gpui-pre/src/text_system/line_layout.rs
 @@ -1,10 +1,11 @@
  use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
 -use collections::{FxHashMap, FxHashSet};
@@ -616,9 +616,9 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +        assert!(rtl_at("مرحبا ", " "));
      }
  }
-diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
---- a/gpui-pre/src/window.rs	2026-12-03 18:07:34
-+++ b/gpui-pre/src/window.rs	2026-11-29 01:42:39
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
+--- a/gpui-pre/src/window.rs
++++ b/gpui-pre/src/window.rs
 @@ -4032,6 +4032,14 @@
          profiling::finish_frame!();
      }

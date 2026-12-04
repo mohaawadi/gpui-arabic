@@ -1,4 +1,4 @@
-//! Arabic text direction for the UI: a text reads right to left when its first strong
+//! The direction of a text: it reads right to left when its first strong
 //! letter does (UAX #9, rules P2/P3). Digits, punctuation, spaces and emoji are neutral.
 
 /// The direction of the first strong letter: `Some(true)` right to left, `Some(false)` left
@@ -19,6 +19,7 @@ pub fn first_strong(text: &str) -> Option<bool> {
     None
 }
 
+/// True when the first strong letter is right to left; false for a text with no letter.
 pub fn starts_rtl(text: &str) -> bool {
     first_strong(text).unwrap_or(false)
 }

@@ -1,6 +1,6 @@
-diff -ruN --exclude=target a/gpui-pre-apple/src/text_system.rs b/gpui-pre-apple/src/text_system.rs
---- a/gpui-pre-apple/src/text_system.rs	2006-07-24 03:21:28
-+++ b/gpui-pre-apple/src/text_system.rs	2026-11-29 00:50:12
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre-apple/src/text_system.rs b/gpui-pre-apple/src/text_system.rs
+--- a/gpui-pre-apple/src/text_system.rs
++++ b/gpui-pre-apple/src/text_system.rs
 @@ -625,10 +625,26 @@
                  ix_converter.advance_to_utf16_ix(glyph_utf16_ix);
                  glyphs.push(ShapedGlyph {

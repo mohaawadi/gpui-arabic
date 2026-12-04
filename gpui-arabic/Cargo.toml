@@ -1,0 +1,11 @@
+[package]
+name = "gpui-arabic"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Arabic and right-to-left text in GPUI Kit apps: keyboard direction, aligned fields and paragraphs. Use it with the patched GPUI crates of this repository."
+
+[dependencies]
+# Exactly the version the patched crates belong to (gpui-pre 0.3.14, gpui-base 0.11.0).
+# A newer gpui-kit would bring unpatched crates: the patch is then silently not used.
+gpui-kit = { version = "=0.11.0", default-features = false, features = ["component"] }

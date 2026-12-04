@@ -1,15 +1,17 @@
 # Arabic / RTL fixes for GPUI
 
-Local copies of `gpui-pre` 0.3.14 (Zed's GPUI), `gpui-pre-apple` 0.3.14 (its macOS text system)
-and `gpui-base` 0.11.0 (GPUI Kit's input) live in `vendor/` and replace the crates.io versions
-through `[patch.crates-io]` in `Cargo.toml`.
-Both are Apache-2.0 (`vendor/*/LICENSE-APACHE`). The `.patch` files here are the differences
-against the published crates (`diff -ruN`), so they can be reviewed or sent upstream.
+Patched copies of `gpui-pre` 0.3.14 (Zed's GPUI), `gpui-pre-apple` 0.3.14 (its macOS text
+system) and `gpui-base` 0.11.0 (GPUI Kit's input) are the directories `gpui-pre/`,
+`gpui-pre-apple/` and `gpui-base/` of this repository; an app puts them in place of the crates.io
+versions through `[patch.crates-io]` (see `../README.md`).
+All are Apache-2.0 (`*/LICENSE-APACHE`). The `.patch` files here are the differences against the
+published crates (`diff -ruN`), so they can be reviewed or sent upstream. After changing a patched
+crate, `./patches/regenerate.sh` writes them again.
 
 ## gpui-pre.patch (`src/text_system/line_layout.rs`, `line.rs`, `window.rs`, `Cargo.toml`)
 Letter direction (`is_rtl_letter`, `strong_direction`) comes from the Unicode bidi classes (L, R, AL)
 of the `unicode-bidi` crate, no hand-written ranges. Test: `bidi_tests` (run it in a standalone crate:
-the vendored crate's dev-dependencies are not in the workspace). A cluster's direction is the
+the patched crates' dev-dependencies are not resolved in this workspace). A cluster's direction is the
 bidi embedding level of its first character (`bidi_levels`), not an inference from the glyph order,
 so the logic no longer depends on how the platform orders glyphs (checked on macOS only). Without
 the line's text the old neighbour inference remains as a fallback. Effect: the caret between two
@@ -73,8 +75,8 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   in a text area each paragraph aligns by its first strong letter; a paragraph with none yet
   (a new empty line, digits, emoji) now follows the keyboard: `set_neutral_paragraph_rtl(bool, cx)`
   (global, default false). Before, it always started at the left, so a new line typed with the
-  Arabic keyboard had its caret on the left. The app sets it from the keyboard language
-  (`crates/app/src/inbox.rs`, `watch_keyboard`).
+  Arabic keyboard had its caret on the left. `gpui_arabic::init` sets it from the keyboard
+  language (`gpui-arabic/src/lib.rs`).
 - Caret affinity (`state.rs` `cursor_bidi_affinity`, `element.rs`, `text_wrapper.rs`
   `position_for_index_bidi`, `inline_line.rs`): the caret remembers its side at a direction
   boundary: after typing, with what was typed; after a click, the side clicked; after an arrow,
@@ -108,7 +110,7 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   (the control socket has no click).
 - Field alignment (right when the first strong letter is RTL; while there is no letter, the
   direction of the chosen keyboard): a single-line field takes it from the element style
-  (`crates/app/src/inbox.rs`, `answer_box`); a text area decides per paragraph in the library,
-  with the keyboard from `set_neutral_paragraph_rtl`. Keyboard detection (`crates/app/src/keyboard.rs`)
+  (`gpui_arabic::aligned_input`); a text area decides per paragraph in the library, with the
+  keyboard from `set_neutral_paragraph_rtl`. Keyboard detection (`gpui-arabic/src/keyboard.rs`)
   is macOS only.
 - Only checked by hand on macOS and by one unit test; no automated tests for the layout part.
