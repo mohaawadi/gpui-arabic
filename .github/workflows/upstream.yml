@@ -1,0 +1,107 @@
+# Weekly: is there a new GPUI Kit, and does GPUI itself handle Arabic yet? (./upgrade.sh)
+# - A new gpui-kit whose patches apply and pass all Arabic checks: a pull request with the
+#   upgrade (merge it, then tag the release it names).
+# - Something to do by hand (a conflict, a failing check, a newer Rust), or an Arabic fix that is
+#   now upstream: an issue with the report.
+# Every run's report is in its summary. Run it by hand: Actions > Upstream check > Run workflow.
+name: Upstream check
+
+on:
+  schedule:
+    - cron: "0 6 * * 2" # Tuesdays 06:00 UTC; GPUI Kit publishes on Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-check
+
+jobs:
+  check:
+    runs-on: macos-latest # the checks shape text with CoreText
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags, for the next release number
+
+      - name: Rust (rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/upgrade/build
+          key: upgrade-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: upgrade-${{ runner.os }}-
+
+      - name: Check the newest gpui-kit
+        id: check
+        run: |
+          set +e
+          ./upgrade.sh check > "$RUNNER_TEMP/check.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/check.txt"
+          latest=$(sed -n '1s/^gpui-kit \([0-9.]*\):.*/\1/p' "$RUNNER_TEMP/check.txt")
+          current=$(sed -n 's/^gpui-kit = { version = "=\([0-9.]*\)".*/\1/p' gpui-arabic/Cargo.toml)
+          { echo "status=$status"; echo "latest=$latest"; echo "current=$current"; } >> "$GITHUB_OUTPUT"
+          { echo "### ./upgrade.sh check (exit $status)"; echo '```'; cat "$RUNNER_TEMP/check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pull request with the upgrade
+        if: steps.check.outputs.latest != '' && steps.check.outputs.latest != steps.check.outputs.current && steps.check.outputs.status != '1'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          branch="upgrade/gpui-kit-$LATEST"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "$branch exists already"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          ./upgrade.sh apply "$LATEST" 2>&1 | tee "$RUNNER_TEMP/apply.txt"
+          next=$(sed -n 's/.*git tag \(v[0-9.]*\).*/\1/p' "$RUNNER_TEMP/apply.txt" | tail -n 1)
+          git add -A
+          git commit -q -m "gpui-kit $LATEST" -m "Made by ./upgrade.sh apply $LATEST (weekly upstream check)."
+          git push -q origin "$branch"
+          {
+            echo "\`./upgrade.sh apply $LATEST\` ran without conflicts, and all Arabic checks pass with the patches."
+            echo
+            echo "After merging: \`git tag $next && git push origin $next\`. Apps then use \`gpui-kit = \"=$LATEST\"\` and \`tag = \"$next\"\`."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/check.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/pr.md"
+          gh pr create --head "$branch" --title "gpui-kit $LATEST" --body-file "$RUNNER_TEMP/pr.md"
+
+      - name: Issue when something needs a hand or is fixed upstream
+        if: steps.check.outputs.status != '0'
+        env:
+          STATUS: ${{ steps.check.outputs.status }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$STATUS" = 3 ]; then
+            title="gpui-kit $LATEST: an Arabic fix is now upstream"
+          elif [ -n "$LATEST" ]; then
+            title="gpui-kit $LATEST: the upgrade needs a hand"
+          else
+            title="The weekly upstream check failed"
+          fi
+          open=$(gh issue list --state open --limit 100 --json title --jq "map(select(.title == \"$title\")) | length")
+          if [ "$open" != 0 ]; then
+            echo "an open issue says so already"
+            exit 0
+          fi
+          { echo "Weekly \`./upgrade.sh check\`, exit $STATUS: $RUN"; echo; echo '```'; cat "$RUNNER_TEMP/check.txt"; echo '```'; } > "$RUNNER_TEMP/issue.md"
+          gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md"

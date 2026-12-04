@@ -70,13 +70,8 @@ match (see below), and the Arabic fixes are missing.
 gpui-kit, Cargo takes the unpatched crates from crates.io, only warns, and the Arabic bugs come
 back.
 
-**Private repository:** Cargo's built-in git does not use your GitHub login. Add to
-`~/.cargo/config.toml`:
-
-```toml
-[net]
-git-fetch-with-cli = true
-```
+The repository is public: Cargo fetches it with no login. (For a private fork, Cargo needs
+`git-fetch-with-cli = true` under `[net]` in `~/.cargo/config.toml` to use your git login.)
 
 ## Change the fixes
 
@@ -129,9 +124,23 @@ part conflicts (left as `*.rej` to redo by hand, then `./upgrade.sh finish 0.12.
 version pins here, builds, runs the checks, writes the patches again and prints the release
 commands. It needs a clean working tree.
 
-A newer GPUI may need a newer Rust; the script says so (`rustup update stable`, or
-`RUSTUP_TOOLCHAIN=1.100.1 ./upgrade.sh ...` to try one without changing the default). Its
+A newer GPUI may need a newer Rust; the script says so. Then raise `rust-toolchain.toml` (this
+repository's Rust), or try one first with `RUSTUP_TOOLCHAIN=<version> ./upgrade.sh ...`. Its
 builds go to `target/upgrade/` (about 2.5 GB, without debug info).
+
+### Every week on GitHub
+
+`.github/workflows/upstream.yml` runs `./upgrade.sh check` on a macOS runner every Tuesday
+(GPUI Kit publishes on Mondays), and by hand from Actions > Upstream check > Run workflow:
+
+- a new gpui-kit whose patches apply and pass all checks: a **pull request** with the upgrade,
+  made by `./upgrade.sh apply`. Merge it, then push the tag it names;
+- a conflict, a failing check, a newer Rust needed, or an Arabic fix now upstream: an **issue**
+  with the report (GitHub e-mails it);
+- otherwise nothing; each run's report is in its summary.
+
+GitHub turns scheduled workflows off after 60 days without a commit in a public repository
+(it e-mails before; one click turns it back on).
 
 ## License
 
