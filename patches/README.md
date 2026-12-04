@@ -1,8 +1,8 @@
 # Arabic / RTL fixes for GPUI
 
 Patched copies of `gpui-pre` (Zed's GPUI), `gpui-pre-apple` (its macOS text system) and
-`gpui-base` (GPUI Kit's input), now gpui-pre 0.3.14, gpui-pre-apple 0.3.14, gpui-base 0.11.0
-(for gpui-kit 0.11.0), are the directories `gpui-pre/`, `gpui-pre-apple/` and `gpui-base/` of this
+`gpui-base` (GPUI Kit's input), now gpui-pre 0.3.15, gpui-pre-apple 0.3.15, gpui-base 0.12.0
+(for gpui-kit 0.12.0), are the directories `gpui-pre/`, `gpui-pre-apple/` and `gpui-base/` of this
 repository; an app puts them in place of the crates.io
 versions through `[patch.crates-io]` (see `../README.md`).
 All are Apache-2.0 (`*/LICENSE-APACHE`). The `.patch` files here are the differences against the

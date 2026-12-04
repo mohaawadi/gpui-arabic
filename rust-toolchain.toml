@@ -1,0 +1,4 @@
+# The Rust this repository builds with (gpui-pre 0.3.15 needs more than 1.98). Only here: apps
+# use their own (README.md). upgrade.sh says when a new GPUI needs a newer one.
+[toolchain]
+channel = "1.100.1"

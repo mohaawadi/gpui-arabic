@@ -265,6 +265,7 @@ finish() {
     local tag next
     tag=$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)
     next=$(awk -F. '{ printf "%s.%d.0", $1, $2 + 1 }' <<< "$tag")
+    sed -i '' "s/tag = \"$tag\"/tag = \"$next\"/g" README.md # the lines an app copies
     echo
     echo "Done: gpui-kit $kit. Try it (cargo run -p gpui-arabic-example), describe it in"
     echo "patches/README.md if the patches changed, then release:"

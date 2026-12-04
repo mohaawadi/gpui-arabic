@@ -1,7 +1,7 @@
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/base/element.rs b/gpui-base/src/input/base/element.rs
 --- a/gpui-base/src/input/base/element.rs
 +++ b/gpui-base/src/input/base/element.rs
-@@ -1171,12 +1171,14 @@
+@@ -1422,12 +1422,14 @@
          // stays unscrolled, so `y` is relative to the top of `bounds`).
          let visible_buffer_lines = &last_layout.visible_buffer_lines;
          let caret_for = |row: usize, offset: usize, affinity: bool| -> Point<Pixels> {
@@ -17,7 +17,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      let sub_row = if f32::from(line_height) > 0.0 {
                          (f32::from(pos.y) / f32::from(line_height)).round() as usize
                      } else {
-@@ -1364,19 +1366,31 @@
+@@ -1617,19 +1619,31 @@
                  let newline = is_last && range.start <= end && range.end > end;
                  if start_ix < end_ix || newline {
                      let row_x = line.row_x(row, last_layout.content_width);
@@ -61,8 +61,8 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +                    }
                  }
                  offset = end;
-                 row_offset += 1;
-@@ -3625,11 +3639,12 @@
+                 y += last_layout.line_height;
+@@ -4049,11 +4063,12 @@
          // A text area starts each paragraph at the edge it reads from, the way
          // a native text view's natural alignment does; a field and a code
          // editor keep one alignment for the whole.
@@ -84,7 +84,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  use crate::input::InputModeKind;
  use gpui::{App, Context, Pixels, Point, Window};
  use sum_tree::Bias;
-@@ -294,10 +295,146 @@
+@@ -298,10 +299,146 @@
      /// reads from the right, so Right moves back toward its start. Source code
      /// stays left to right in any layout direction.
      pub(super) fn arrows_mirrored(&self, cx: &App) -> bool {
@@ -232,7 +232,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          if self.arrows_mirrored(cx) {
              self.move_forward(window, cx);
          } else {
-@@ -306,6 +443,9 @@
+@@ -310,6 +447,9 @@
      }
  
      pub(super) fn right(&mut self, _: &MoveRight, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,7 +242,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          if self.arrows_mirrored(cx) {
              self.move_backward(window, cx);
          } else {
-@@ -338,6 +478,8 @@
+@@ -342,6 +482,8 @@
              window,
              cx,
          );
@@ -251,7 +251,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  
      /// Moves every caret one character toward the end of the text.
-@@ -365,6 +507,8 @@
+@@ -369,6 +511,8 @@
              window,
              cx,
          );
@@ -260,7 +260,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  
      pub(super) fn up(&mut self, action: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
-@@ -458,6 +602,9 @@
+@@ -462,6 +606,9 @@
          window: &mut Window,
          cx: &mut Context<Self>,
      ) {
@@ -270,7 +270,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.move_all_cursors(
              move |s, sel| {
-@@ -480,6 +627,9 @@
+@@ -484,6 +631,9 @@
          window: &mut Window,
          cx: &mut Context<Self>,
      ) {
@@ -280,7 +280,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.move_all_cursors(
              move |s, sel| {
-@@ -495,4 +645,13 @@
+@@ -499,4 +649,13 @@
              cx,
          );
      }
@@ -363,7 +363,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
 --- a/gpui-base/src/input/base/state.rs
 +++ b/gpui-base/src/input/base/state.rs
-@@ -525,6 +525,11 @@
+@@ -536,6 +536,11 @@
      pub(super) show_whitespaces: bool,
      /// This flag tells the renderer to prefer the end of the current visual line.
      pub(crate) cursor_line_end_affinity: bool,
@@ -375,7 +375,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      pub(super) pattern: Option<regex::Regex>,
      pub(super) validate: Option<Box<dyn Fn(&str, &mut App) -> bool + 'static>>,
      /// The step strategy for [`super::NumberInput`] to increment/decrement.
-@@ -1084,6 +1089,7 @@
+@@ -1124,6 +1129,7 @@
              _subscriptions,
              _pending_update: false,
              cursor_line_end_affinity: false,
@@ -383,7 +383,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
              auto_scroll: AutoScroll::default(),
          }
      }
-@@ -1790,6 +1796,9 @@
+@@ -1836,6 +1842,9 @@
  
      pub(super) fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
          self.undo_manager.break_transaction_coalescing();
@@ -393,7 +393,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.select_all_cursors_to(
              move |s, sel| {
-@@ -1804,6 +1813,9 @@
+@@ -1850,6 +1859,9 @@
      }
  
      pub(super) fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
@@ -403,7 +403,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.select_all_cursors_to(
              move |s, sel| {
-@@ -1817,6 +1829,38 @@
+@@ -1863,6 +1875,38 @@
          );
      }
  
@@ -442,27 +442,20 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      pub(super) fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
          if self.is_single_line() {
              return;
-@@ -1922,6 +1966,9 @@
+@@ -1968,6 +2012,12 @@
          cx: &mut Context<Self>,
      ) {
          self.undo_manager.break_transaction_coalescing();
 +        if self.select_visually(false, true, cx) {
 +            return;
 +        }
-         let mirrored = self.arrows_mirrored(cx);
-         self.select_all_cursors_to(
-             move |s, sel| {
-@@ -1942,6 +1989,9 @@
-         cx: &mut Context<Self>,
-     ) {
-         self.undo_manager.break_transaction_coalescing();
 +        if self.select_visually(true, true, cx) {
 +            return;
 +        }
          let mirrored = self.arrows_mirrored(cx);
          self.select_all_cursors_to(
              move |s, sel| {
-@@ -2956,8 +3006,49 @@
+@@ -3014,8 +3064,49 @@
          } else {
              self.move_to_with_affinity(offset, None, line_end_affinity, cx)
          }
@@ -512,7 +505,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      pub(super) fn on_mouse_up(
          &mut self,
          event: &MouseUpEvent,
-@@ -4954,6 +5045,10 @@
+@@ -5099,6 +5190,10 @@
              }))
              .unwrap_or(self.selected_range());
          let range = self.normalize_token_range(range);
@@ -523,7 +516,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  
          // Skip-over as a pure cursor move: a typed closer that already follows
          // the cursor moves past it without touching text or history, so Undo
-@@ -5337,6 +5432,13 @@
+@@ -5481,6 +5576,13 @@
              .offset_to_point(range.end.min(self.text.len()))
              .row;
  
@@ -537,7 +530,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          for (vi, line) in last_layout.lines.iter().enumerate() {
              if start_origin.is_some() && end_origin.is_some() {
                  break;
-@@ -5349,7 +5451,7 @@
+@@ -5494,7 +5596,7 @@
              if start_origin.is_none() && buffer_line == start_row {
                  let local_offset = range.start.saturating_sub(index_offset).min(line.len());
                  let p = line
@@ -546,7 +539,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      .unwrap_or_else(|| point(px(0.), px(0.)));
                  start_origin = Some(p + point(px(0.), y_offset));
              }
-@@ -5357,7 +5459,7 @@
+@@ -5502,7 +5604,7 @@
              if end_origin.is_none() && buffer_line == end_row {
                  let local_offset = range.end.saturating_sub(index_offset).min(line.len());
                  let p = line
@@ -596,19 +589,19 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/editor/display_map/mod.rs b/gpui-base/src/input/editor/display_map/mod.rs
 --- a/gpui-base/src/input/editor/display_map/mod.rs
 +++ b/gpui-base/src/input/editor/display_map/mod.rs
-@@ -17,7 +17,7 @@
+@@ -19,7 +19,7 @@
  
  // Re-export public API
  pub use self::display_map::{DisplayMap, WrappingIndent};
--pub(crate) use self::text_wrapper::LineLayout;
-+pub(crate) use self::text_wrapper::{LineLayout, VisualStep};
+-pub(crate) use self::text_wrapper::{FontSpan, LineLayout};
++pub(crate) use self::text_wrapper::{FontSpan, LineLayout, VisualStep};
  
  // Re-export FoldRange and extract_fold_ranges
  pub use folding::FoldRange;
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
 --- a/gpui-base/src/input/editor/display_map/text_wrapper.rs
 +++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs
-@@ -1355,6 +1355,20 @@
+@@ -1512,6 +1512,20 @@
      has_background: bool,
  }
  
@@ -629,7 +622,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  impl LineLayout {
      pub(crate) fn new() -> Self {
          Self {
-@@ -1394,13 +1408,19 @@
+@@ -1551,13 +1565,19 @@
  
      /// The edge a paragraph starts at: the right for one whose first strong
      /// character reads right to left (UAX #9, P2 and P3), else the left.
@@ -651,7 +644,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
              TextAlign::Right
          } else {
              TextAlign::Left
-@@ -1502,7 +1522,58 @@
+@@ -1659,7 +1679,58 @@
          last_layout: &LastLayout,
          line_end_affinity: bool,
      ) -> Option<Point<Pixels>> {
@@ -710,7 +703,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mut offset_y = px(0.);
  
          for (i, line) in self.wrapped_lines.iter().enumerate() {
-@@ -1520,7 +1591,7 @@
+@@ -1677,7 +1748,7 @@
              };
  
              if matches {
@@ -719,7 +712,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      + self.row_x(i, last_layout.content_width);
                  return Some(point(x, offset_y));
              }
-@@ -2595,8 +2666,8 @@
+@@ -2781,8 +2852,8 @@
          // Arabic-Indic digits are weak, so the first strong character decides.
          let mut arabic = LineLayout::new()
              .inline_lines(smallvec::smallvec![row("١٢ مرحبا", 60.), row("hello", 40.)]);
@@ -730,7 +723,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          assert_eq!(
              arabic.row_x(0, px(100.)),
              px(40.),
-@@ -2605,9 +2676,9 @@
+@@ -2791,9 +2862,9 @@
          assert_eq!(arabic.row_x(1, px(100.)), px(60.));
  
          let english = LineLayout::new().inline_lines(smallvec::smallvec![row("hi مرحبا", 60.)]);
@@ -776,7 +769,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/lib.rs b/gpui-base/src/lib.rs
 --- a/gpui-base/src/lib.rs
 +++ b/gpui-base/src/lib.rs
-@@ -129,7 +129,9 @@
+@@ -138,7 +138,9 @@
  pub use hover_card::{HoverCard, HoverCardState};
  pub use index_path::IndexPath;
  pub use input::{Editor, Input, InputBase, InputStyles, Textarea};

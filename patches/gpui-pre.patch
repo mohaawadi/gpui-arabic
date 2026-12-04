@@ -1,7 +1,7 @@
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre/Cargo.toml b/gpui-pre/Cargo.toml
 --- a/gpui-pre/Cargo.toml
 +++ b/gpui-pre/Cargo.toml
-@@ -558,6 +558,9 @@
+@@ -562,6 +562,9 @@
  [dependencies.ttf-parser]
  version = "0.25"
  
@@ -573,7 +573,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mut boundaries = SmallVec::new();
          let mut current_segment: Option<Range<usize>> = None;
          let mut last_candidate_ix = None;
-@@ -1070,5 +1466,42 @@
+@@ -1127,6 +1523,43 @@
  
          let positions = glyph_x_positions(&layout);
          assert_eq!(positions, vec![0.5, 0.5]);
@@ -615,11 +615,12 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +        // Trailing space after Arabic text (the typed-space case).
 +        assert!(rtl_at("مرحبا ", " "));
      }
- }
+ 
+     #[test]
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre/src/window.rs b/gpui-pre/src/window.rs
 --- a/gpui-pre/src/window.rs
 +++ b/gpui-pre/src/window.rs
-@@ -4032,6 +4032,14 @@
+@@ -4056,6 +4056,14 @@
          profiling::finish_frame!();
      }
  

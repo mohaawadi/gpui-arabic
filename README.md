@@ -7,7 +7,7 @@ Arabic / English text. Checked on macOS.
 Two parts:
 
 - **The patched GPUI crates**: `gpui-pre/`, `gpui-pre-apple/`, `gpui-base/` are the published
-  crates (gpui-pre 0.3.14, gpui-pre-apple 0.3.14, gpui-base 0.11.0) with the fixes described in
+  crates (gpui-pre 0.3.15, gpui-pre-apple 0.3.15, gpui-base 0.12.0) with the fixes described in
   [`patches/README.md`](patches/README.md). The differences are in `patches/*.patch`.
 - **`gpui-arabic/`**: a small crate with what each app needs on top: follow the chosen keyboard,
   the direction of a text, fields and paragraphs aligned to their text.
@@ -23,16 +23,21 @@ ignores that section in a library. So every app needs these lines:
 
 ```toml
 [dependencies]
-gpui-kit = "=0.11.0"
-gpui-arabic = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.1.0" }
+gpui-kit = "=0.12.0"
+gpui-arabic = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.2.0" }
 
 [patch.crates-io]
-gpui-pre       = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.1.0" }
-gpui-pre-apple = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.1.0" }
-gpui-base      = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.1.0" }
+gpui-pre       = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.2.0" }
+gpui-pre-apple = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.2.0" }
+gpui-base      = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.2.0" }
 ```
 
 Use the same tag on all four lines. Cargo finds each crate by its name in the repository.
+Each release belongs to one gpui-kit: `v0.1.0` to 0.11.0, `v0.2.0` to 0.12.0.
+
+`gpui-arabic` turns on gpui-kit's `component` feature (inputs, labels), which is not a default
+since gpui-kit 0.12. gpui-kit 0.12 needs a newer Rust than 1.98 (1.100.1 works):
+`rustup update stable`, or a `rust-toolchain.toml` in the app like this repository's.
 
 At startup, after `gpui_kit::init(cx)`:
 
@@ -61,7 +66,7 @@ Text areas (`Textarea`) need nothing: each paragraph takes the direction of its 
 crates.io. The warning `Patch ... was not used in the crate graph` means the versions do not
 match (see below), and the Arabic fixes are missing.
 
-**Keep `gpui-kit = "=0.11.0"`.** The patched crates belong to that version. With a newer
+**Keep `gpui-kit = "=0.12.0"`.** The patched crates belong to that version. With a newer
 gpui-kit, Cargo takes the unpatched crates from crates.io, only warns, and the Arabic bugs come
 back.
 
@@ -85,7 +90,8 @@ Release:
 1. `cargo run -p arabic-checks` (all must pass), `cargo test -p gpui-arabic`, and try
    `cargo run -p gpui-arabic-example`.
 2. `./patches/regenerate.sh`, and describe the change in `patches/README.md`.
-3. Commit, `git tag v0.1.1`, `git push --follow-tags`.
+3. Commit, tag (`v0.2.1` for a fix on the same gpui-kit; a new gpui-kit gets a new minor,
+   `v0.3.0`), `git push --follow-tags`.
 4. In each app, change the tag on the four lines.
 
 ## Arabic checks
