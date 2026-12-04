@@ -11,3 +11,8 @@ exclude = ["gpui-pre", "gpui-pre-apple", "gpui-base"]
 gpui-pre = { path = "gpui-pre" }
 gpui-pre-apple = { path = "gpui-pre-apple" }
 gpui-base = { path = "gpui-base" }
+
+# GPUI's full debug info takes gigabytes per build. Dependencies (the patched crates too) keep
+# line tables, enough for backtraces; this repository's own crates keep everything.
+[profile.dev.package."*"]
+debug = "line-tables-only"
