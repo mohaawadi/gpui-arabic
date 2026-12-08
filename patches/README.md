@@ -1,8 +1,8 @@
 # Arabic / RTL fixes for GPUI
 
 Patched copies of `gpui-pre` (Zed's GPUI), `gpui-pre-apple` (its macOS text system) and
-`gpui-base` (GPUI Kit's input), now gpui-pre 0.3.15, gpui-pre-apple 0.3.15, gpui-base 0.12.0
-(for gpui-kit 0.12.0), are the directories `gpui-pre/`, `gpui-pre-apple/` and `gpui-base/` of this
+`gpui-base` (GPUI Kit's input), now gpui-pre 0.3.16, gpui-pre-apple 0.3.16, gpui-base 0.13.0
+(for gpui-kit 0.13.0), are the directories `gpui-pre/`, `gpui-pre-apple/` and `gpui-base/` of this
 repository; an app puts them in place of the crates.io
 versions through `[patch.crates-io]` (see `../README.md`).
 All are Apache-2.0 (`*/LICENSE-APACHE`). The `.patch` files here are the differences against the
@@ -65,9 +65,11 @@ while counting them in the width; GPUI lays glyphs out from x = 0, so a typed sp
 gap on the right of Arabic text (and the text jumped left). The line is shifted to start at 0.
 
 ## gpui-base.patch
-- `text_boundary.rs`, `text/selection.rs`: Arabic and Hebrew letters, vowel marks and digits are
-  word characters (before, each letter was its own "word": double-click picked one letter).
-  Arabic punctuation stays outside words. Unit test: `arabic_tests`.
+- `text_boundary.rs`: the direction of each character for the caret (`char_strength`: Arabic
+  and Hebrew letters and marks are right-to-left, Arabic-Indic digits and punctuation neutral),
+  and `is_word_char` for word moves on screen. Arabic letters, marks and digits as word
+  characters (double-click picks the whole word) are upstream since gpui-base 0.13
+  (`is_word_character`); the unit test `arabic_tests` stays, as a check of it.
 - `input/base/element.rs`, `inline_line.rs`: the selection is painted as one rectangle per visual
   span (it was one rectangle from the start's x to the end's x, wrong when start is right of end).
 - `input/base/selection.rs`, `movement.rs`: Left/Right (also with word and Shift) mirror by the
@@ -106,8 +108,9 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
 ## Checks
 `../checks` tests each fix by what a user sees, through API the published crates have too, so
 `../upgrade.sh` can run it without the patches and tell which fix is upstream. Against the
-published 0.11 and 0.12 crates all ten fail; with the patches all pass. When a check passes
-without the patches, the part named here can go:
+published 0.11 and 0.12 crates all ten fail, against 0.13 nine (`double-click-word` is
+upstream); with the patches all pass. When a check passes without the patches, the part
+named here can go:
 
 | check                 | fix (patch, part)                                                        |
 | --------------------- | ------------------------------------------------------------------------ |
@@ -119,7 +122,7 @@ without the patches, the part named here can go:
 | `trailing-space-rtl`  | gpui-pre-apple: a right-to-left line is shifted to start at x = 0        |
 | `arrows-mixed`        | gpui-base: visual arrows, caret affinity (with gpui-pre `visual_neighbor`) |
 | `word-move-arabic`    | gpui-base: visual word moves                                             |
-| `double-click-word`   | gpui-base: Arabic letters, marks and digits are word characters          |
+| `double-click-word`   | upstream since gpui-base 0.13 (`is_word_character`): no patch part left  |
 | `shift-select-arabic` | gpui-base: selection by keyboard in reading order                        |
 
 No check yet (they need painting or the patches' own API): wrapping of right-to-left

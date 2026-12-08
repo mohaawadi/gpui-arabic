@@ -77,10 +77,14 @@ fn main() {
             .expect("font");
         // An Arabic font with marks placed by the font (tanween, shadda) for the whole window.
         gpui_kit::component::theme::Theme::global_mut(cx).font_family = "Baloo Bhaijaan 2".into();
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        // Opening a window is asynchronous since gpui-kit 0.13.
+        let window = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| Example::new(window, cx))
+        });
+        cx.spawn(async move |_| {
+            window.await.expect("failed to open window");
         })
-        .expect("failed to open window");
+        .detach();
         cx.activate(true);
     });
 }

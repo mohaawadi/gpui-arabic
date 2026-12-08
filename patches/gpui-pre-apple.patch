@@ -1,7 +1,7 @@
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-pre-apple/src/text_system.rs b/gpui-pre-apple/src/text_system.rs
 --- a/gpui-pre-apple/src/text_system.rs
 +++ b/gpui-pre-apple/src/text_system.rs
-@@ -625,10 +625,26 @@
+@@ -701,10 +701,26 @@
                  ix_converter.advance_to_utf16_ix(glyph_utf16_ix);
                  glyphs.push(ShapedGlyph {
                      id: GlyphId(glyph_id as u32),
@@ -24,8 +24,8 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +            .map(|glyph| glyph.position.x)
 +            .fold(px(0.), |min, x| if x < min { x } else { min });
 +        if min_x < px(0.) {
-+            for glyph in runs.iter_mut().flat_map(|run| run.glyphs.iter_mut()) {
-+                glyph.position.x -= min_x;
++            for run in &mut runs {
++                run.glyphs.translate(0, -min_x);
              }
          }
          let typographic_bounds = line.get_typographic_bounds();
