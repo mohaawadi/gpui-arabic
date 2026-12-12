@@ -276,6 +276,40 @@ fn is_combining_mark(c: char) -> bool {
     )
 }
 
+/// Glyphs in left-to-right order on screen, as CoreText gives them and as the rest of this file
+/// reads them. cosmic-text (Linux, the browser) gives a right-to-left paragraph's glyphs from
+/// right to left; this reverses those (runs and glyphs) and leaves any other line as it is.
+/// Told apart by the base glyphs (combining marks sit at offsets inside their letter): the
+/// first and last of different clusters, right to left when the first is further right.
+/// (KAFZOON Studio patch.)
+fn into_left_to_right_order(layout: &mut LineLayout, text: &str) {
+    if !text.chars().any(|c| c >= '\u{0590}') {
+        return;
+    }
+    let is_base = |glyph: &&ShapedGlyph| {
+        !text
+            .get(glyph.index..)
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(is_combining_mark)
+    };
+    let mut bases = layout.runs.iter().flat_map(|run| run.glyphs.iter()).filter(is_base);
+    let Some(first) = bases.next() else {
+        return;
+    };
+    let Some(last) = bases.filter(|glyph| glyph.index != first.index).last() else {
+        return;
+    };
+    if first.position.x <= last.position.x {
+        return;
+    }
+    layout.runs.reverse();
+    for run in &mut layout.runs {
+        let mut glyphs = std::mem::take(&mut run.glyphs).into_vec();
+        glyphs.reverse();
+        run.glyphs = ShapedGlyphs::from_vec(glyphs);
+    }
+}
+
 /// The Unicode bidi embedding level of every byte of `text` (UAX #9; the paragraph direction
 /// is its first strong letter). Odd levels read right to left.
 #[cfg(test)]
@@ -1308,6 +1342,7 @@ impl LineLayoutCache {
             let mut layout = self
                 .platform_text_system
                 .layout_line(&text, font_size, runs);
+            into_left_to_right_order(&mut layout, &text);
 
             if let Some(force_width) = force_width {
                 apply_force_width_to_layout(&mut layout, force_width);

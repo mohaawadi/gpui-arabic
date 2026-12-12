@@ -1,12 +1,15 @@
-//! Arabic behaviour checks for GPUI: real CoreText shaping and a test window, nothing on
-//! screen (macOS only). Each check prints one line, `CHECK <id> pass|fail <detail>`; the exit
-//! code is 0 when all pass.
+//! Arabic behaviour checks for GPUI: real text shaping and a test window, nothing on screen.
+//! Each check prints one line, `CHECK <id> pass|fail <detail>`; the exit code is 0 when all pass.
+//!
+//! The text system: CoreText on macOS; with `cosmic` (and on any other system) cosmic-text, the
+//! one of Linux and the browser, which orders a right-to-left line's glyphs differently. Its ids
+//! are printed `cosmic:<id>`.
 //!
 //! `../upgrade.sh` builds this twice: against the crates as published (has upstream fixed
 //! Arabic?) and with this repository's patches (all must pass). So it uses only API the
 //! published crates have too, and describes what a user sees, not how the patches do it.
 //!
-//! `cargo run -p arabic-checks`
+//! `cargo run -p arabic-checks`, `cargo run -p arabic-checks -- cosmic`
 
 use gpui_kit::component::input::{Input, InputState, Position};
 use gpui_kit::*;
@@ -22,14 +25,23 @@ const MIXED: &str = "ولدي الصغير لديه ٢ macbook air 2 و bike 2";
 type Check = Result<(), String>;
 
 fn main() {
-    let mut cx = TestAppContext::build_with_text_system(
-        TestDispatcher::new(0),
-        None,
-        Arc::new(gpui_apple::AppleTextSystem::new()),
-    );
+    let cosmic = match std::env::args().nth(1).as_deref() {
+        None => !cfg!(target_os = "macos"),
+        Some("cosmic") => true,
+        Some(other) => panic!("unknown text system {other:?}: none (CoreText on macOS) or `cosmic`"),
+    };
+    let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, text_system(cosmic));
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        // Before init, which looks for a monospace font: with no system fonts (cosmic) this
+        // one is the fallback.
         cx.text_system().add_fonts(vec![Cow::Borrowed(FONT)]).expect("font");
+        gpui_kit::init(cx);
+        if cosmic {
+            // No system fonts there: every text in the font of the checks.
+            let theme = gpui_kit::component::theme::Theme::global_mut(cx);
+            theme.font_family = FONT_FAMILY.into();
+            theme.mono_font_family = FONT_FAMILY.into();
+        }
     });
 
     // (id, what the user sees)
@@ -46,17 +58,72 @@ fn main() {
         ("shift-select-arabic", "Shift+Left selects letters in reading order", shift_select(&mut cx)),
     ];
 
+    let prefix = if cosmic { "cosmic:" } else { "" };
     let mut failed = 0;
     for (id, what, result) in &checks {
         match result {
-            Ok(()) => println!("CHECK {id} pass {what}"),
+            Ok(()) => println!("CHECK {prefix}{id} pass {what}"),
             Err(why) => {
                 failed += 1;
-                println!("CHECK {id} fail {what}: {why}");
+                println!("CHECK {prefix}{id} fail {what}: {why}");
             }
         }
     }
     std::process::exit(if failed == 0 { 0 } else { 1 });
+}
+
+/// CoreText (macOS), or cosmic-text with no system fonts, as in the browser.
+fn text_system(cosmic: bool) -> Arc<dyn PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    if !cosmic {
+        return Arc::new(gpui_apple::AppleTextSystem::new());
+    }
+    let _ = cosmic;
+    Arc::new(Cosmic(gpui_wgpu::CosmicTextSystem::new_without_system_fonts(FONT_FAMILY)))
+}
+
+/// cosmic-text as in the browser: a family it does not have (the theme's monospace font, the
+/// window's default) becomes the font of the checks, as the browser gives it one of its own.
+struct Cosmic(gpui_wgpu::CosmicTextSystem);
+
+impl PlatformTextSystem for Cosmic {
+    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
+        self.0.add_fonts(fonts)
+    }
+    fn all_font_names(&self) -> Vec<String> {
+        self.0.all_font_names()
+    }
+    fn font_id(&self, descriptor: &Font) -> Result<FontId> {
+        self.0.font_id(descriptor).or_else(|_| self.0.font_id(&font(FONT_FAMILY)))
+    }
+    fn font_metrics(&self, font_id: FontId) -> FontMetrics {
+        self.0.font_metrics(font_id)
+    }
+    fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>> {
+        self.0.typographic_bounds(font_id, glyph_id)
+    }
+    fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>> {
+        self.0.advance(font_id, glyph_id)
+    }
+    fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId> {
+        self.0.glyph_for_char(font_id, ch)
+    }
+    fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+        self.0.glyph_raster_bounds(params)
+    }
+    fn rasterize_glyph(
+        &self,
+        params: &RenderGlyphParams,
+        raster_bounds: Bounds<DevicePixels>,
+    ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+        self.0.rasterize_glyph(params, raster_bounds)
+    }
+    fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
+        self.0.layout_line(text, font_size, runs)
+    }
+    fn recommended_rendering_mode(&self, font_id: FontId, font_size: Pixels) -> TextRenderingMode {
+        self.0.recommended_rendering_mode(font_id, font_size)
+    }
 }
 
 // ---- text layout (gpui-pre, gpui-pre-apple) ------------------------------------------------
@@ -155,8 +222,11 @@ fn mark_height(window: &mut Window) -> Check {
     let text = "اً"; // alef, fathatan
     let line = shape(window, text, Some(FONT_FAMILY));
     let glyphs: Vec<_> = line.runs.iter().flat_map(|r| r.glyphs.iter()).collect();
-    let alef = glyphs.iter().find(|g| g.index == 0).ok_or("no alef glyph")?;
-    let mark = glyphs.iter().find(|g| g.index == 2).ok_or("no tanween glyph")?;
+    // Told apart by glyph id, not index: cosmic-text gives a mark its letter's index.
+    let alone = shape(window, "ا", Some(FONT_FAMILY));
+    let alef_id = alone.runs.iter().flat_map(|r| r.glyphs.iter()).next().ok_or("no alef glyph")?.id;
+    let alef = glyphs.iter().find(|g| g.id == alef_id).ok_or("no alef glyph")?;
+    let mark = glyphs.iter().find(|g| g.id != alef_id).ok_or("no tanween glyph")?;
     // Screen y grows downward: a mark the font raises must have a smaller y than its letter.
     if mark.position.y < alef.position.y {
         Ok(())
@@ -303,7 +373,8 @@ fn arrows_mixed(cx: &mut TestAppContext) -> Check {
 fn word_move(cx: &mut TestAppContext) -> Check {
     let text = "مرحبا بالعالم الجميل";
     let (window, state) = field(cx, text, text.chars().count());
-    press(cx, window, "alt-right");
+    // The word move is Alt+Right on macOS, Ctrl+Right elsewhere (gpui-base's key bindings).
+    press(cx, window, if cfg!(target_os = "macos") { "alt-right" } else { "ctrl-right" });
     let (at, _) = caret(cx, window, &state);
     let expected = text.find("الجميل").unwrap();
     if at == expected {

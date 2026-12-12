@@ -17,13 +17,17 @@ new app.
 
 ## Platforms
 
-| | macOS | Linux, Windows | Browser |
-| --- | --- | --- | --- |
-| builds (`.github/workflows/platforms.yml`) | yes | yes | yes |
-| Arabic checked | by hand and by `checks/` | not yet | by eye: text, marks, mixed lines |
-| text engine | CoreText | cosmic-text (Linux), DirectWrite (Windows) | cosmic-text |
-| `gpui-pre-apple` fixes (mark height, trailing space) | yes | do not apply | do not apply |
-| keyboard detection (`gpui_arabic::init`) | yes | no: left to right | no: left to right |
+| | macOS | Linux | Browser | Windows |
+| --- | --- | --- | --- | --- |
+| builds (`.github/workflows/platforms.yml`) | yes | yes | yes | yes |
+| text engine | CoreText | cosmic-text | cosmic-text | DirectWrite |
+| Arabic checks (`checks/`) | yes | `cosmic`, on the CI runner | `cosmic`; by hand in Chrome | not yet |
+| keyboard detection (`gpui_arabic::init`) | yes | no: left to right | no: left to right | no: left to right |
+
+cosmic-text lists a right-to-left line's glyphs from right to left, CoreText from left to right;
+the patched `gpui-pre` turns the first into the second, so the same fixes hold
+(`patches/README.md`). In the browser GPUI Kit's key bindings are those of Linux and Windows,
+on a Mac too: Ctrl+Left/Right by word, Ctrl+C/V.
 
 ### In the browser
 
@@ -125,10 +129,11 @@ Release:
 
 ## Arabic checks
 
-`checks/` (`cargo run -p arabic-checks`) tests what a user sees, with real CoreText shaping and
-a test window, nothing on screen (macOS): the caret, clicks, digits and marks in Arabic text,
-the height of tanween, a trailing space, Left/Right across mixed Arabic / English text, Alt+Right
-by word, double-click on a word, Shift+Left. Each prints `CHECK <id> pass|fail`. They use only
+`checks/` (`cargo run -p arabic-checks`) tests what a user sees, with real text shaping and a
+test window, nothing on screen: CoreText on macOS, cosmic-text (Linux, the browser) with
+`cargo run -p arabic-checks -- cosmic` and on other systems. The checks: the caret, clicks,
+digits and marks in Arabic text, the height of tanween, a trailing space, Left/Right across
+mixed Arabic / English text, Alt+Right by word, double-click on a word, Shift+Left. Each prints `CHECK <id> pass|fail`. They use only
 API the published crates have too, so they also run without the patches: there they fail, one
 for each bug the patches fix (`patches/README.md`, "Checks").
 

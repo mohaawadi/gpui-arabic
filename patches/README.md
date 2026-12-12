@@ -54,6 +54,14 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
 
 - `Window::draw_and_present` (window.rs): draw and show a frame now, for automated UI checks
   (macOS sends no frames to a window behind others).
+- Glyph order (`into_left_to_right_order`, called in `LineLayoutCache::layout_line` on what the
+  platform returns): everything above reads a line's glyphs left to right on screen, as CoreText
+  gives them. cosmic-text (Linux, the browser) gives a right-to-left paragraph's glyphs right to
+  left (`مرحبا`: CoreText `8@0 6@7 4@12 2@25 0@33`, cosmic-text `0@31 2@23 4@12 6@5 8@0`), so
+  in the browser the caret, clicks and selection were mirrored. Such a line's runs and glyphs
+  are reversed; a line is taken as right to left when its first base glyph (combining marks
+  aside) lies right of the last one of another cluster. Lines with no letter at or above U+0590
+  return at once.
 
 ## gpui-pre-apple.patch (1 file: `src/text_system.rs`)
 CoreText's glyph y offsets grow upward, GPUI's screen y downward; the offset was copied as it
@@ -107,7 +115,12 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
 
 ## Checks
 `../checks` tests each fix by what a user sees, through API the published crates have too, so
-`../upgrade.sh` can run it without the patches and tell which fix is upstream. Against the
+`../upgrade.sh` can run it without the patches and tell which fix is upstream. It runs with
+CoreText (macOS) and, with `cosmic`, with cosmic-text, the text system of Linux and the browser
+(ids `cosmic:<id>`; the default on other systems, as on the Linux runner of
+`../.github/workflows/platforms.yml`). With the patches all pass in both. Without the glyph
+order fix seven of the cosmic-text checks failed. `upgrade.sh` takes "fixed upstream" from the
+CoreText run only: `mark-height` and `trailing-space-rtl` were never broken in cosmic-text. Against the
 published 0.11 and 0.12 crates all ten fail, against 0.13 nine (`double-click-word` is
 upstream); with the patches all pass. When a check passes without the patches, the part
 named here can go:
@@ -140,4 +153,6 @@ For these `upgrade.sh` only says whether the patch text is already in the publis
   (`gpui_arabic::aligned_input`); a text area decides per paragraph in the library, with the
   keyboard from `set_neutral_paragraph_rtl`. Keyboard detection (`gpui-arabic/src/keyboard.rs`)
   is macOS only.
-- Checked on macOS only (by hand, by the unit tests, by `../checks`).
+- Checked with CoreText (macOS) and cosmic-text (Linux, the browser: `../checks` with
+  `cosmic`, and by hand in Chrome on the example in `../example/web`). Not with DirectWrite
+  (Windows): it builds there, but no check shapes text with it yet.

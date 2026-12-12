@@ -65,14 +65,15 @@ fetch() {
 
 # ---- the Arabic checks ------------------------------------------------------------------------
 
-# A workspace $1 with checks/ for gpui-kit $2 (gpui-pre-apple $3); with $4, [patch] to the
-# crates in that directory.
+# A workspace $1 with checks/ for gpui-kit $2 (gpui-pre-apple $3, gpui-pre $4); with $5,
+# [patch] to the crates in that directory.
 checks_workspace() {
-    local dir=$1 kit=$2 apple=$3 patched=${4:-}
+    local dir=$1 kit=$2 apple=$3 pre=$4 patched=${5:-}
     rm -rf "$dir" && mkdir -p "$dir/example"
     rsync -a checks "$dir/" && rsync -a example/assets "$dir/example/"
     sed -i '' -e "s/^gpui-kit = { version = \"=[0-9.]*\"/gpui-kit = { version = \"=$kit\"/" \
-        -e "s/^gpui-pre-apple = \"=[0-9.]*\"/gpui-pre-apple = \"=$apple\"/" "$dir/checks/Cargo.toml"
+        -e "s/^gpui-pre-apple = \"=[0-9.]*\"/gpui-pre-apple = \"=$apple\"/" \
+        -e "s/^gpui-pre-wgpu = \"=[0-9.]*\"/gpui-pre-wgpu = \"=$pre\"/" "$dir/checks/Cargo.toml"
     {
         printf '[workspace]\nresolver = "2"\nmembers = ["checks"]\n'
         if [ -n "$patched" ]; then
@@ -83,10 +84,14 @@ checks_workspace() {
 }
 
 # Builds and runs the checks of workspace $1: $1/checks.txt, $1/build.log. 1 if it does not build.
+# With $2 (`cosmic`) also with cosmic-text, the text system of Linux and the browser.
 run_checks() {
     : > "$1/checks.txt"
     (cd "$1" && cargo build -q -p arabic-checks) > "$1/build.log" 2>&1 || return 1
     (cd "$1" && cargo run -q -p arabic-checks) > "$1/checks.txt" 2>> "$1/build.log" || true
+    if [ -n "${2:-}" ]; then
+        (cd "$1" && cargo run -q -p arabic-checks -- cosmic) >> "$1/checks.txt" 2>> "$1/build.log" || true
+    fi
 }
 
 # The checks' result lines of $1/checks.txt, as "id pass|fail text".
@@ -144,7 +149,7 @@ check() {
     echo
 
     echo "Arabic in the published crates (no patches):"
-    checks_workspace "$dir/published" "$kit" "$apple"
+    checks_workspace "$dir/published" "$kit" "$apple" "$pre"
     local fixed=()
     if run_checks "$dir/published"; then
         while read -r id result what; do
@@ -191,8 +196,8 @@ check() {
         status=1
     else
         echo "Arabic with the patches:"
-        checks_workspace "$dir/with-patches" "$kit" "$apple" "$dir/patched"
-        if run_checks "$dir/with-patches"; then
+        checks_workspace "$dir/with-patches" "$kit" "$apple" "$pre" "$dir/patched"
+        if run_checks "$dir/with-patches" cosmic; then
             local failing
             failing=$(results "$dir/with-patches" | awk '$2 != "pass"')
             if [ -n "$failing" ] || [ ! -s "$dir/with-patches/checks.txt" ]; then
@@ -253,12 +258,13 @@ finish() {
         sed -i '' -e "s/=$old\"/=$kit\"/g" -e "s/=$old\`/=$kit\`/g" -e "s/gpui-kit $old\([^0-9]\)/gpui-kit $kit\1/g" \
             -e "s/gpui-pre $old_pre, gpui-pre-apple $old_apple, gpui-base $old_base/gpui-pre $pre, gpui-pre-apple $apple, gpui-base $base/g" "$f"
     done
-    sed -i '' "s/^gpui-pre-apple = \"=[0-9.]*\"/gpui-pre-apple = \"=$apple\"/" checks/Cargo.toml
+    sed -i '' -e "s/^gpui-pre-apple = \"=[0-9.]*\"/gpui-pre-apple = \"=$apple\"/" \
+        -e "s/^gpui-pre-wgpu = \"=[0-9.]*\"/gpui-pre-wgpu = \"=$pre\"/" checks/Cargo.toml
     echo "building..."
     cargo build -q --workspace || die "the workspace does not build with gpui-kit $kit: fix it, then run finish again"
     cargo test -q -p gpui-arabic > /dev/null || die "cargo test -p gpui-arabic fails"
     echo "Arabic checks with the patches:"
-    if ! cargo run -q -p arabic-checks; then
+    if ! cargo run -q -p arabic-checks || ! cargo run -q -p arabic-checks -- cosmic; then
         die "some checks fail with gpui-kit $kit: fix the patched crates, then run finish again"
     fi
     ./patches/regenerate.sh

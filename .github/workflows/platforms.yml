@@ -1,7 +1,6 @@
 # Does it build, and do the unit tests pass, on Linux, Windows and in the browser, with the
-# patched crates? Only builds: the Arabic checks (checks/, upstream.yml) shape text with
-# CoreText and run on macOS only, so how Arabic looks elsewhere is still to be seen by hand
-# (the browser: example/web/serve.sh).
+# patched crates? On Linux also the Arabic checks (checks/), with cosmic-text, the text system
+# of Linux and the browser. Windows (DirectWrite) only builds: no check shapes text with it yet.
 name: Platforms
 
 on:
@@ -54,6 +53,10 @@ jobs:
       - name: Unit tests
         if: matrix.name != 'Web'
         run: cargo test -p gpui-arabic
+
+      - name: Arabic checks with cosmic-text
+        if: matrix.name == 'Linux'
+        run: cargo run -p arabic-checks
 
       - name: Build the example for the browser
         if: matrix.name == 'Web'
