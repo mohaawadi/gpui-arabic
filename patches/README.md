@@ -113,6 +113,14 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   character or word, from either end, in Arabic and English paragraphs. Paragraphs with no
   right-to-left text keep the upstream behaviour.
 
+- Mac keys in a browser on a Mac (`input/base/state.rs` `mac_keys_in_a_browser`, `root.rs`,
+  `text/state.rs`): the key bindings are chosen at build time (`cfg(target_os = "macos")`), and
+  a build for the browser gets those of Linux and Windows, on a Mac too: Option+Left/Right did
+  nothing, Cmd+C/V/A/Z neither. In a browser whose `App::platform_info` is a Mac the Mac-only
+  bindings are added after the others, so they win where both bind a key (Ctrl+A: start of
+  line, not select all). Checked in Chrome on a Mac: Option+arrows and Option+Shift+arrows by
+  word in Arabic text, Cmd+Right. Native builds are unchanged.
+
 ## Checks
 `../checks` tests each fix by what a user sees, through API the published crates have too, so
 `../upgrade.sh` can run it without the patches and tell which fix is upstream. It runs with

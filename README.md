@@ -26,8 +26,9 @@ new app.
 
 cosmic-text lists a right-to-left line's glyphs from right to left, CoreText from left to right;
 the patched `gpui-pre` turns the first into the second, so the same fixes hold
-(`patches/README.md`). In the browser GPUI Kit's key bindings are those of Linux and Windows,
-on a Mac too: Ctrl+Left/Right by word, Ctrl+C/V.
+(`patches/README.md`). In the browser the keys follow the system it runs on: on a Mac
+Option+Left/Right by word and Cmd+C/V, as in a Mac app (GPUI Kit alone gives the browser those
+of Linux and Windows; the patched `gpui-base` adds the Mac's).
 
 ### In the browser
 

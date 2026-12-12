@@ -353,6 +353,58 @@ pub(crate) fn init(cx: &mut App) {
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-h", Replace, Some(CONTEXT)),
     ]);
+    // A browser follows the keys of the system it runs on (`App::platform_info`), which the
+    // build-time cfgs above cannot see: there the list above is that of Linux and Windows. On a
+    // Mac the Mac's bindings come on top (bound later, they win). (KAFZOON Studio patch.)
+    if cfg!(target_family = "wasm") && cx.platform_info().is_mac() {
+        cx.bind_keys(mac_keys_in_a_browser());
+    }
+}
+
+/// The bindings above that only macOS has (`cfg(target_os = "macos")`, and the word
+/// selections macOS shares with Linux), for a browser on a Mac. (KAFZOON Studio patch.)
+fn mac_keys_in_a_browser() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("ctrl-h", Backspace, Some(CONTEXT)),
+        KeyBinding::new("ctrl-backspace", Backspace, Some(CONTEXT)),
+        KeyBinding::new("cmd-backspace", DeleteToBeginningOfLine, Some(CONTEXT)),
+        KeyBinding::new("ctrl-k", DeleteToEndOfLine, Some(CONTEXT)),
+        KeyBinding::new("cmd-delete", DeleteToEndOfLine, Some(CONTEXT)),
+        KeyBinding::new("alt-backspace", DeleteToPreviousWordStart, Some(CONTEXT)),
+        KeyBinding::new("alt-delete", DeleteToNextWordEnd, Some(CONTEXT)),
+        KeyBinding::new("ctrl-b", MoveLeft, Some(CONTEXT)),
+        KeyBinding::new("ctrl-f", MoveRight, Some(CONTEXT)),
+        KeyBinding::new("cmd-]", Indent, Some(CONTEXT)),
+        KeyBinding::new("cmd-[", Outdent, Some(CONTEXT)),
+        KeyBinding::new("cmd-alt-up", AddCursorAbove, Some(CONTEXT)),
+        KeyBinding::new("cmd-alt-down", AddCursorBelow, Some(CONTEXT)),
+        KeyBinding::new("ctrl-shift-a", SelectToStartOfLine, Some(CONTEXT)),
+        KeyBinding::new("ctrl-shift-e", SelectToEndOfLine, Some(CONTEXT)),
+        KeyBinding::new("shift-cmd-left", SelectToStartOfLine, Some(CONTEXT)),
+        KeyBinding::new("shift-cmd-right", SelectToEndOfLine, Some(CONTEXT)),
+        KeyBinding::new("alt-shift-left", SelectToPreviousWordStart, Some(CONTEXT)),
+        KeyBinding::new("alt-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
+        KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, Some(CONTEXT)),
+        KeyBinding::new("cmd-a", SelectAll, Some(CONTEXT)),
+        KeyBinding::new("cmd-c", Copy, Some(CONTEXT)),
+        KeyBinding::new("cmd-x", Cut, Some(CONTEXT)),
+        KeyBinding::new("cmd-v", Paste, Some(CONTEXT)),
+        KeyBinding::new("ctrl-a", MoveHome, Some(CONTEXT)),
+        KeyBinding::new("cmd-left", MoveHome, Some(CONTEXT)),
+        KeyBinding::new("ctrl-e", MoveEnd, Some(CONTEXT)),
+        KeyBinding::new("cmd-right", MoveEnd, Some(CONTEXT)),
+        KeyBinding::new("cmd-z", Undo, Some(CONTEXT)),
+        KeyBinding::new("cmd-shift-z", Redo, Some(CONTEXT)),
+        KeyBinding::new("cmd-up", MoveToStart, Some(CONTEXT)),
+        KeyBinding::new("cmd-down", MoveToEnd, Some(CONTEXT)),
+        KeyBinding::new("alt-left", MoveToPreviousWord, Some(CONTEXT)),
+        KeyBinding::new("alt-right", MoveToNextWord, Some(CONTEXT)),
+        KeyBinding::new("cmd-shift-up", SelectToStart, Some(CONTEXT)),
+        KeyBinding::new("cmd-shift-down", SelectToEnd, Some(CONTEXT)),
+        KeyBinding::new("cmd-.", ToggleCodeActions, Some(CONTEXT)),
+        KeyBinding::new("cmd-f", Search, Some(CONTEXT)),
+        KeyBinding::new("cmd-shift-f", Replace, Some(CONTEXT)),
+    ]
 }
 
 /// A mouse position resolved for a columnar (block) selection.

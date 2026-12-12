@@ -60,6 +60,13 @@ pub(crate) fn init(cx: &mut App) {
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-a", input::SelectAll, Some(CONTEXT)),
     ]);
+    // A browser on a Mac: the Mac's keys (see `input::base::state::init`). (KAFZOON Studio patch.)
+    if cfg!(target_family = "wasm") && cx.platform_info().is_mac() {
+        cx.bind_keys([
+            KeyBinding::new("cmd-c", input::Copy, Some(CONTEXT)),
+            KeyBinding::new("cmd-a", input::SelectAll, Some(CONTEXT)),
+        ]);
+    }
 }
 
 /// The content format of the text view.

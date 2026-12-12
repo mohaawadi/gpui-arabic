@@ -48,6 +48,10 @@ pub(crate) fn init(cx: &mut App) {
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-c", Copy, Some(CONTEXT)),
     ]);
+    // A browser on a Mac: the Mac's key (see `input::base::state::init`). (KAFZOON Studio patch.)
+    if cfg!(target_family = "wasm") && cx.platform_info().is_mac() {
+        cx.bind_keys([KeyBinding::new("cmd-c", Copy, Some(CONTEXT))]);
+    }
 }
 
 /// A presentation layer's retained, per-window facilities.
