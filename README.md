@@ -30,7 +30,7 @@ new app.
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the wasm-bindgen in Cargo.lock
-./example/web/serve.sh            # build and serve on http://localhost:8080 (--release: 26 MB, not 130)
+./example/web/serve.sh            # build and serve on http://127.0.0.1:8765 (--release: 26 MB, not 130)
 ```
 
 An app for the browser takes gpui-kit without its default `web-threads`, which needs nightly
