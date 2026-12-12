@@ -1,7 +1,9 @@
 //! A window to try Arabic in GPUI with this repository's patches: labels with marks, a
 //! single-line field that aligns to what is typed (or to the keyboard while it has no
 //! letter), a text area, mixed Arabic / English text for the arrows and the selection.
-//! `cargo run -p gpui-arabic-example`
+//! `cargo run -p gpui-arabic-example`; in the browser: `example/web/serve.sh`.
+#![cfg_attr(target_family = "wasm", no_main)]
+
 use gpui_kit::{
     component::{
         input::{InputEvent, InputState, Textarea, TextareaState},
@@ -66,7 +68,20 @@ impl Render for Example {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn main() {
+    run();
+}
+
+/// In the browser the page's script calls this once the module is loaded.
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub fn start() {
+    gpui_kit::platform::web_init(); // panics and logs to the browser console
+    run();
+}
+
+fn run() {
     gpui_kit::application().run(|cx| {
         gpui_kit::init(cx);
         gpui_arabic::init(cx);

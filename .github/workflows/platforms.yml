@@ -1,0 +1,60 @@
+# Does it build, and do the unit tests pass, on Linux, Windows and in the browser, with the
+# patched crates? Only builds: the Arabic checks (checks/, upstream.yml) shape text with
+# CoreText and run on macOS only, so how Arabic looks elsewhere is still to be seen by hand
+# (the browser: example/web/serve.sh).
+name: Platforms
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: Web, os: ubuntu-latest, target: wasm32-unknown-unknown }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux libraries (fonts, Wayland, X11 keyboard)
+        if: matrix.name == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev \
+            libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev
+
+      - name: Rust (rust-toolchain.toml)
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+          if [ -n "${{ matrix.target }}" ]; then rustup target add "${{ matrix.target }}"; fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+
+      - name: Build the example
+        if: matrix.name != 'Web'
+        run: cargo build -p gpui-arabic-example
+
+      - name: Unit tests
+        if: matrix.name != 'Web'
+        run: cargo test -p gpui-arabic
+
+      - name: Build the example for the browser
+        if: matrix.name == 'Web'
+        run: cargo build -p gpui-arabic-example --target wasm32-unknown-unknown --release

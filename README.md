@@ -15,6 +15,34 @@ Two parts:
 `example/` is a window to try it (`cargo run -p gpui-arabic-example`) and a starting point for a
 new app.
 
+## Platforms
+
+| | macOS | Linux, Windows | Browser |
+| --- | --- | --- | --- |
+| builds (`.github/workflows/platforms.yml`) | yes | yes | yes |
+| Arabic checked | by hand and by `checks/` | not yet | by eye: text, marks, mixed lines |
+| text engine | CoreText | cosmic-text (Linux), DirectWrite (Windows) | cosmic-text |
+| `gpui-pre-apple` fixes (mark height, trailing space) | yes | do not apply | do not apply |
+| keyboard detection (`gpui_arabic::init`) | yes | no: left to right | no: left to right |
+
+### In the browser
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the wasm-bindgen in Cargo.lock
+./example/web/serve.sh            # build and serve on http://localhost:8080 (--release: 26 MB, not 130)
+```
+
+An app for the browser takes gpui-kit without its default `web-threads`, which needs nightly
+Rust, and starts from `#[wasm_bindgen(start)]` instead of `main` (see `example/Cargo.toml`,
+`example/src/main.rs`):
+
+```toml
+[target.'cfg(target_family = "wasm")'.dependencies]
+gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "component"] }
+wasm-bindgen = "0.2"
+```
+
 ## Use in a new app
 
 The fixes live inside GPUI's own crates, which `gpui-kit` asks for by name from crates.io. Only
