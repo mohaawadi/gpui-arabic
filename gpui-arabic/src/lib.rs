@@ -9,7 +9,9 @@
 //!   emoji) typed with the Arabic keyboard starts at the right.
 //! - [`first_strong`], [`starts_rtl`], [`field_is_rtl`]: the direction of a text.
 //! - [`text_block`], [`aligned_input`], [`TextDirectionExt::text_dir`]: paragraphs and
-//!   fields aligned to their own text.
+//!   fields aligned to their own text (an empty field to its placeholder).
+//! - [`hide_placeholder_on_focus`]: a field's placeholder only while it does not have the
+//!   focus.
 //! - [`keyboard`]: the language of the chosen keyboard (macOS).
 
 mod direction;
@@ -17,7 +19,7 @@ pub mod keyboard;
 
 pub use direction::{first_strong, starts_rtl};
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use std::time::Duration;
 
@@ -76,9 +78,48 @@ pub fn text_block(text: impl AsRef<str>) -> Div {
     if starts_rtl(text) { block.text_right() } else { block }
 }
 
-/// A single-line input aligned to what is typed in it (see [`field_is_rtl`]). For the
-/// alignment to follow the typing, re-render the view on `InputEvent::Change`.
+/// A single-line input aligned to what is typed in it (see [`field_is_rtl`]). While it is
+/// empty, its placeholder decides: an Arabic hint ("الصق رابطاً") starts at the right even
+/// with an English keyboard; with no placeholder (or one with no letter), the keyboard does.
+/// For the alignment to follow the typing, re-render the view on `InputEvent::Change`.
 pub fn aligned_input(state: &Entity<InputState>, cx: &App) -> Input {
-    let rtl = field_is_rtl(&state.read(cx).value(), cx);
+    let field = state.read(cx);
+    let value = field.value();
+    let rtl = if value.is_empty() {
+        first_strong(field.presentation().placeholder()).unwrap_or_else(|| keyboard_rtl(cx))
+    } else {
+        field_is_rtl(&value, cx)
+    };
     Input::new(state).text_dir(rtl)
+}
+
+/// Shows the field's placeholder only while the field does not have the focus: once it
+/// has it, the caret stands alone on the side the typing starts (the keyboard's, see
+/// [`aligned_input`]) instead of next to a hint that reads the other way. The placeholder
+/// comes back when the focus leaves. Call once, after building the state; it lasts as long
+/// as the field.
+pub fn hide_placeholder_on_focus(state: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    // Keeps the placeholder it takes away, as it was when the focus came (one set while the
+    // field was not focused is the one that comes back).
+    fn hide(state: &Entity<InputState>, hidden: &mut Option<SharedString>, window: &mut Window, cx: &mut App) {
+        if hidden.is_none() {
+            *hidden = Some(state.read(cx).presentation().placeholder().clone());
+            state.update(cx, |field, cx| field.set_placeholder("", window, cx));
+        }
+    }
+    let mut hidden: Option<SharedString> = None;
+    if state.read(cx).focus_handle(cx).is_focused(window) {
+        hide(state, &mut hidden, window, cx);
+    }
+    window
+        .subscribe(state, cx, move |state, event: &InputEvent, window, cx| match event {
+            InputEvent::Focus => hide(&state, &mut hidden, window, cx),
+            InputEvent::Blur => {
+                if let Some(placeholder) = hidden.take() {
+                    state.update(cx, |field, cx| field.set_placeholder(placeholder, window, cx));
+                }
+            }
+            _ => {}
+        })
+        .detach();
 }

@@ -49,9 +49,14 @@ gpui_arabic::init(cx); // text areas and fields follow the chosen keyboard
 In views:
 
 ```rust
-// A single-line field aligned to what is typed; with no letter yet, to the keyboard.
+// A single-line field aligned to what is typed; while empty, to its placeholder (an Arabic
+// hint at the right); with no letter in either, to the keyboard.
 // Call cx.notify() on InputEvent::Change so the alignment follows the typing.
 gpui_arabic::aligned_input(&self.reply, cx)
+
+// Once, after building the field's state: its placeholder only while it is not focused, so
+// the caret does not stand next to a hint that reads the other way.
+gpui_arabic::hide_placeholder_on_focus(&reply, window, cx);
 
 // A paragraph aligned to its own direction.
 gpui_arabic::text_block(&message.text)
