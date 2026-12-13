@@ -1653,7 +1653,9 @@ mod tests {
     #[test]
     fn test_wrap_right_to_left_text() {
         for (text, indices, expected_boundaries) in [
-            ("אבג דהו", vec![11, 9, 7, 6, 4, 2, 0], vec![4]),
+            // The space stays at the end of the first line in reading order ("אבג "), as it
+            // does in left-to-right text, instead of starting the second (" דהו").
+            ("אבג דהו", vec![11, 9, 7, 6, 4, 2, 0], vec![3]),
             ("a אבג b", vec![0, 1, 6, 4, 2, 8, 9], vec![2, 6]),
         ] {
             let mut layout = make_layout(
@@ -1783,6 +1785,39 @@ mod tests {
         let positions = glyph_x_positions(&layout);
         assert_eq!(positions, vec![0.5, 0.5]);
     }
+
+    #[test]
+    fn test_wrap_ignores_the_sign_of_a_zero_wrap_width_in_the_cache() {
+        let runs = [FontRun {
+            len: 2,
+            font_id: FontId(1),
+        }];
+
+        let cold_cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
+        let cold = cold_cache.layout_wrapped_line("ab", px(0.), &runs, Some(px(0.)), None);
+
+        let warm_cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
+        warm_cache.layout_wrapped_line("ab", px(0.), &runs, Some(-px(0.)), None);
+        let warm = warm_cache.layout_wrapped_line("ab", px(0.), &runs, Some(px(0.)), None);
+
+        assert_eq!(warm.wrap_boundaries, cold.wrap_boundaries);
+    }
+
+    #[test]
+    fn test_wrap_cache_distinguishes_max_lines() {
+        let text = "one two three four five six";
+        let runs = [FontRun {
+            len: text.len(),
+            font_id: FontId(1),
+        }];
+        let cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
+
+        let unclamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), None);
+        assert!(unclamped.wrap_boundaries.len() > 1);
+
+        let clamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), Some(1));
+        assert!(clamped.wrap_boundaries.is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -1819,38 +1854,5 @@ mod bidi_tests {
         assert!(!rtl_at(u, "Hello") && rtl_at(u, "مرحبا") && !rtl_at(u, "world"));
         // Trailing space after Arabic text (the typed-space case).
         assert!(rtl_at("مرحبا ", " "));
-    }
-
-    #[test]
-    fn test_wrap_ignores_the_sign_of_a_zero_wrap_width_in_the_cache() {
-        let runs = [FontRun {
-            len: 2,
-            font_id: FontId(1),
-        }];
-
-        let cold_cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
-        let cold = cold_cache.layout_wrapped_line("ab", px(0.), &runs, Some(px(0.)), None);
-
-        let warm_cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
-        warm_cache.layout_wrapped_line("ab", px(0.), &runs, Some(-px(0.)), None);
-        let warm = warm_cache.layout_wrapped_line("ab", px(0.), &runs, Some(px(0.)), None);
-
-        assert_eq!(warm.wrap_boundaries, cold.wrap_boundaries);
-    }
-
-    #[test]
-    fn test_wrap_cache_distinguishes_max_lines() {
-        let text = "one two three four five six";
-        let runs = [FontRun {
-            len: text.len(),
-            font_id: FontId(1),
-        }];
-        let cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
-
-        let unclamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), None);
-        assert!(unclamped.wrap_boundaries.len() > 1);
-
-        let clamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), Some(1));
-        assert!(clamped.wrap_boundaries.is_empty());
     }
 }
