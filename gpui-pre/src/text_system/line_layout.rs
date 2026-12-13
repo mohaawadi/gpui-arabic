@@ -296,7 +296,7 @@ fn into_left_to_right_order(layout: &mut LineLayout, text: &str) {
     let Some(first) = bases.next() else {
         return;
     };
-    let Some(last) = bases.filter(|glyph| glyph.index != first.index).last() else {
+    let Some(last) = bases.rfind(|glyph| glyph.index != first.index) else {
         return;
     };
     if first.position.x <= last.position.x {

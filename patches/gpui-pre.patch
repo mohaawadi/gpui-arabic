@@ -199,7 +199,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +    let Some(first) = bases.next() else {
 +        return;
 +    };
-+    let Some(last) = bases.filter(|glyph| glyph.index != first.index).last() else {
++    let Some(last) = bases.rfind(|glyph| glyph.index != first.index) else {
 +        return;
 +    };
 +    if first.position.x <= last.position.x {
