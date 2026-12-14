@@ -33,7 +33,7 @@ die() { echo "upgrade.sh: $*" >&2; exit 1; }
 
 # ---- versions ---------------------------------------------------------------------------------
 
-current_kit() { sed -n 's/^gpui-kit = { version = "=\([0-9.]*\)".*/\1/p' gpui-arabic/Cargo.toml; }
+current_kit() { sed -n 's/^gpui-kit = { version = "=\([0-9.]*\)".*/\1/p' gpui-arabic/Cargo.toml | head -n 1; }
 current_versions() { # gpui gpui_platform_apple gpui-base of the patched copies here
     for c in "${CRATES[@]}"; do sed -n 's/^version = "\(.*\)"$/\1/p' "$c/Cargo.toml" | head -n 1; done | xargs
 }

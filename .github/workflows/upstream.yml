@@ -51,7 +51,7 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/check.txt"
           latest=$(sed -n '1s/^gpui-kit \([0-9.]*\):.*/\1/p' "$RUNNER_TEMP/check.txt")
-          current=$(sed -n 's/^gpui-kit = { version = "=\([0-9.]*\)".*/\1/p' gpui-arabic/Cargo.toml)
+          current=$(sed -n 's/^gpui-kit = { version = "=\([0-9.]*\)".*/\1/p' gpui-arabic/Cargo.toml | head -n 1)
           { echo "status=$status"; echo "latest=$latest"; echo "current=$current"; } >> "$GITHUB_OUTPUT"
           { echo "### ./upgrade.sh check (exit $status)"; echo '```'; cat "$RUNNER_TEMP/check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
