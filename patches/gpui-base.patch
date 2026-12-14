@@ -797,7 +797,23 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      + self.row_x(i, last_layout.content_width);
                  return Some(point(x, offset_y));
              }
-@@ -3030,8 +3101,8 @@
+@@ -1948,9 +2019,14 @@
+     pub(crate) fn closest_index_for_x(&self, x: Pixels, last_layout: &LastLayout) -> usize {
+         let mut acc_len = 0;
+ 
++        let rows = self.wrapped_lines.len();
+         for (i, line) in self.wrapped_lines.iter().enumerate() {
+             let x = x - self.row_x(i, last_layout.content_width);
+-            if x <= line.width {
++            // Past the right end of the last row the line itself decides (KAFZOON Studio
++            // patch): the end of left-to-right text, the start of right-to-left text. Taking
++            // the end there put the caret at the far left of an Arabic text clicked on its
++            // right, in a left-aligned field.
++            if x <= line.width || i + 1 == rows {
+                 return acc_len + line.closest_index_for_x(x);
+             }
+             acc_len += line.len;
+@@ -3030,8 +3106,8 @@
          // Arabic-Indic digits are weak, so the first strong character decides.
          let mut arabic = LineLayout::new()
              .inline_lines(smallvec::smallvec![row("١٢ مرحبا", 60.), row("hello", 40.)]);
@@ -808,7 +824,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          assert_eq!(
              arabic.row_x(0, px(100.)),
              px(40.),
-@@ -3040,9 +3111,9 @@
+@@ -3040,9 +3116,9 @@
          assert_eq!(arabic.row_x(1, px(100.)), px(60.));
  
          let english = LineLayout::new().inline_lines(smallvec::smallvec![row("hi مرحبا", 60.)]);

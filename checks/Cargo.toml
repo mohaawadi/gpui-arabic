@@ -3,14 +3,17 @@ name = "arabic-checks"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "Arabic behaviour checks for GPUI (real text shaping: CoreText, or cosmic-text as on Linux and in the browser; a test window, nothing on screen). Run by ../upgrade.sh against the published crates and against the patched ones."
+description = "Arabic behaviour checks for GPUI (real text shaping: CoreText, or cosmic-text as on Linux and in the browser; a test window, nothing on screen; with `real` on macOS, clicks in a real window). Run by ../upgrade.sh against the published crates and against the patched ones."
 
 [dependencies]
 # upgrade.sh rewrites these two versions when it checks another gpui-kit.
-gpui-kit = { version = "=1.0.0", features = ["component", "test-support"] }
+# `driver`: the real clicks of `cargo run -p arabic-checks -- real` (src/real.rs).
+gpui-kit = { version = "=1.0.0", features = ["component", "test-support", "driver"] }
 # The text system of Linux and the browser (`cargo run -p arabic-checks -- cosmic`; the only one
 # elsewhere than macOS), the version of gpui.
 gpui_renderer_wgpu = "=0.3.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform_apple = "=0.3.0"
+# The driver's JSON replies (src/real.rs).
+serde_json = "1"

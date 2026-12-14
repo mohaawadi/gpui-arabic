@@ -119,6 +119,13 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
   character or word, from either end, in Arabic and English paragraphs. Paragraphs with no
   right-to-left text keep the upstream behaviour.
 
+- Clicks past the right end of a line (`input/editor/display_map/text_wrapper.rs`
+  `closest_index_for_x`): a single-line field took the end of the text for any click right of
+  its last row, as for English. In a left-aligned Arabic field that put the caret at the far
+  left of the text when clicking on its right; the line itself now decides there (GPUI's
+  `closest_index_for_x`: the start of right-to-left text, the end of left-to-right text).
+  Found by the real clicks (`real`, below).
+
 - Mac keys in a browser on a Mac (`input/base/state.rs` `mac_keys_in_a_browser`, `root.rs`,
   `text/state.rs`): the key bindings are chosen at build time (`cfg(target_os = "macos")`), and
   a build for the browser gets those of Linux and Windows, on a Mac too: Option+Left/Right did
@@ -132,7 +139,11 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
 `../upgrade.sh` can run it without the patches and tell which fix is upstream. It runs with
 CoreText (macOS) and, with `cosmic`, with cosmic-text, the text system of Linux and the browser
 (ids `cosmic:<id>`; the default on other systems, as on the Linux runner of
-`../.github/workflows/platforms.yml`). With the patches all pass in both. Without the glyph
+`../.github/workflows/platforms.yml`). With the patches all pass in both. With `real` (macOS)
+it clicks in a real window through GPUI Kit's driver (gpui-kit 1.0's `driver` feature): a
+sweep across two Arabic fields, aligned right and left, from right to left; after each click
+it types a marker and reads the field back to see where the caret went (ids `real:<id>`). An
+English field is swept first as the control. Without the glyph
 order fix seven of the cosmic-text checks failed. `upgrade.sh` takes "fixed upstream" from the
 CoreText run only: `mark-height` and `trailing-space-rtl` were never broken in cosmic-text. Against the
 published 0.11 and 0.12 crates all ten fail, against 0.13 and 1.0 nine (`double-click-word` is
@@ -151,6 +162,8 @@ named here can go:
 | `word-move-arabic`    | gpui-base: visual word moves                                             |
 | `double-click-word`   | upstream since gpui-base 0.13 (`is_word_character`): no patch part left  |
 | `shift-select-arabic` | gpui-base: selection by keyboard in reading order                        |
+| `real:click-sweep-right` | gpui: `closest_index_for_x` knows each cluster's direction            |
+| `real:click-sweep-left`  | the same, and gpui-base: clicks past the right end of a line          |
 
 No check yet (they need painting or the patches' own API): wrapping of right-to-left
 paragraphs, the selection painted per visual span, a new empty line following the keyboard.
@@ -161,7 +174,9 @@ For these `upgrade.sh` only says whether the patch text is already in the publis
   assumes top-down chunks: clicking into a wrapped Arabic label would pick the wrong line. The
   inputs do not use it (they wrap on their own).
 - Clicking a direction boundary picks the nearer of the caret's two places; not tested by script
-  (the control socket has no click).
+  (the real clicks sweep Arabic text with no English inside).
+- A click in a field's inner margin does not move the caret, in any text (GPUI Kit's field;
+  the real clicks leave the margin out).
 - Field alignment (right when the first strong letter is RTL; while there is no letter, the
   direction of the chosen keyboard): a single-line field takes it from the element style
   (`gpui_arabic::aligned_input`); a text area decides per paragraph in the library, with the

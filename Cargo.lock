@@ -335,6 +335,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform_apple",
  "gpui_renderer_wgpu",
+ "serde_json",
 ]
 
 [[package]]
@@ -2820,6 +2821,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b2797e88b77e930850d93578ae78d0d650e77a0a586bb05e0b8a275aeb9ab31"
 dependencies = [
+ "anyhow",
  "gpui",
  "gpui-base",
  "gpui-component",
@@ -2830,6 +2832,11 @@ dependencies = [
  "gpui-pre-macros",
  "gpui_platform",
  "gpui_platform_web",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "serde_json",
+ "smol",
 ]
 
 [[package]]

@@ -139,7 +139,10 @@ Release:
 test window, nothing on screen: CoreText on macOS, cosmic-text (Linux, the browser) with
 `cargo run -p arabic-checks -- cosmic` and on other systems. The checks: the caret, clicks,
 digits and marks in Arabic text, the height of tanween, a trailing space, Left/Right across
-mixed Arabic / English text, Alt+Right by word, double-click on a word, Shift+Left. Each prints `CHECK <id> pass|fail`. They use only
+mixed Arabic / English text, Alt+Right by word, double-click on a word, Shift+Left. With `cargo run -p arabic-checks -- real` (macOS) they click in a real window
+instead, through GPUI Kit's driver: a window shows for a few seconds, clicks sweep across
+Arabic fields, and each click is checked by where a typed marker lands. Each prints
+`CHECK <id> pass|fail`. They use only
 API the published crates have too, so they also run without the patches: there they fail, one
 for each bug the patches fix (`patches/README.md`, "Checks").
 

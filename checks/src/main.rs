@@ -9,11 +9,18 @@
 //! Arabic?) and with this repository's patches (all must pass). So it uses only API the
 //! published crates have too, and describes what a user sees, not how the patches do it.
 //!
-//! `cargo run -p arabic-checks`, `cargo run -p arabic-checks -- cosmic`
+//! With `real` (macOS) the checks click in a real window instead, through GPUI Kit's driver
+//! (`real.rs`); their ids are printed `real:<id>`.
+//!
+//! `cargo run -p arabic-checks`, `cargo run -p arabic-checks -- cosmic`,
+//! `cargo run -p arabic-checks -- real`
 
 use gpui_kit::component::input::{Input, InputState, Position};
 use gpui_kit::*;
 use std::{borrow::Cow, sync::Arc};
+
+#[cfg(target_os = "macos")]
+mod real;
 
 /// The font that showed the mark bug (tanween drawn inside the alef).
 const FONT: &[u8] = include_bytes!("../../example/assets/fonts/BalooBhaijaan2-Medium.ttf");
@@ -28,7 +35,14 @@ fn main() {
     let cosmic = match std::env::args().nth(1).as_deref() {
         None => !cfg!(target_os = "macos"),
         Some("cosmic") => true,
-        Some(other) => panic!("unknown text system {other:?}: none (CoreText on macOS) or `cosmic`"),
+        #[cfg(target_os = "macos")]
+        Some("real") => report("real:", &real::checks()),
+        #[cfg(target_os = "macos")]
+        Some("real-window") => {
+            real::app();
+            return;
+        }
+        Some(other) => panic!("unknown mode {other:?}: none (CoreText on macOS), `cosmic` or `real` (macOS)"),
     };
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, text_system(cosmic));
     cx.update(|cx| {
@@ -58,9 +72,13 @@ fn main() {
         ("shift-select-arabic", "Shift+Left selects letters in reading order", shift_select(&mut cx)),
     ];
 
-    let prefix = if cosmic { "cosmic:" } else { "" };
+    report(if cosmic { "cosmic:" } else { "" }, &checks);
+}
+
+/// Prints one line per check and exits: 0 when all pass.
+fn report(prefix: &str, checks: &[(&str, &str, Check)]) -> ! {
     let mut failed = 0;
-    for (id, what, result) in &checks {
+    for (id, what, result) in checks {
         match result {
             Ok(()) => println!("CHECK {prefix}{id} pass {what}"),
             Err(why) => {

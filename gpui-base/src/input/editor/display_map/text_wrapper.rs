@@ -2019,9 +2019,14 @@ impl LineLayout {
     pub(crate) fn closest_index_for_x(&self, x: Pixels, last_layout: &LastLayout) -> usize {
         let mut acc_len = 0;
 
+        let rows = self.wrapped_lines.len();
         for (i, line) in self.wrapped_lines.iter().enumerate() {
             let x = x - self.row_x(i, last_layout.content_width);
-            if x <= line.width {
+            // Past the right end of the last row the line itself decides (KAFZOON Studio
+            // patch): the end of left-to-right text, the start of right-to-left text. Taking
+            // the end there put the caret at the far left of an Arabic text clicked on its
+            // right, in a left-aligned field.
+            if x <= line.width || i + 1 == rows {
                 return acc_len + line.closest_index_for_x(x);
             }
             acc_len += line.len;
