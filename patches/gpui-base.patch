@@ -1,7 +1,7 @@
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/base/element.rs b/gpui-base/src/input/base/element.rs
 --- a/gpui-base/src/input/base/element.rs
 +++ b/gpui-base/src/input/base/element.rs
-@@ -1468,12 +1468,14 @@
+@@ -1499,12 +1499,14 @@
          // stays unscrolled, so `y` is relative to the top of `bounds`).
          let visible_buffer_lines = &last_layout.visible_buffer_lines;
          let caret_for = |row: usize, offset: usize, affinity: bool| -> Point<Pixels> {
@@ -17,7 +17,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      let sub_row = if f32::from(line_height) > 0.0 {
                          (f32::from(pos.y) / f32::from(line_height)).round() as usize
                      } else {
-@@ -1663,19 +1665,31 @@
+@@ -1694,19 +1696,31 @@
                  let newline = is_last && range.start <= end && range.end > end;
                  if start_ix < end_ix || newline {
                      let row_x = line.row_x(row, last_layout.content_width);
@@ -62,7 +62,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                  }
                  offset = end;
                  y += last_layout.line_height;
-@@ -4187,11 +4201,12 @@
+@@ -4409,11 +4423,12 @@
          // A text area starts each paragraph at the edge it reads from, the way
          // a native text view's natural alignment does; a field and a code
          // editor keep one alignment for the whole.
@@ -76,6 +76,20 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
              };
          }
  
+@@ -4633,11 +4648,12 @@
+                     whitespace_indicators,
+                     window,
+                 );
++                let neutral_rtl = crate::neutral_paragraph_is_rtl(cx);
+                 for line in &mut lines {
+                     line.align = if state.is_single_line() || state.is_code_editor() {
+                         state.text_align
+                     } else {
+-                        line.start_align()
++                        line.start_align(neutral_rtl)
+                     };
+                 }
+                 last_layout.lines = Rc::new(lines);
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/base/movement.rs b/gpui-base/src/input/base/movement.rs
 --- a/gpui-base/src/input/base/movement.rs
 +++ b/gpui-base/src/input/base/movement.rs
@@ -84,17 +98,21 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  use crate::input::InputModeKind;
  use gpui::{App, Context, Pixels, Point, Window};
  use sum_tree::Bias;
-@@ -320,10 +321,146 @@
-     /// reads from the right, so Right moves back toward its start. Source code
-     /// stays left to right in any layout direction.
+@@ -325,11 +326,144 @@
+     /// repeated arrow moving across a run boundary instead of bouncing back.
+     /// Source code stays left to right in any layout direction.
      pub(super) fn arrows_mirrored(&self, cx: &App) -> bool {
--        crate::LayoutDirection::global(cx).is_rtl() && !self.is_code_editor()
+-        crate::LayoutDirection::global(cx).is_rtl()
+-            && !self.is_code_editor()
+-            && self.line_is_rtl_at(self.active_selection().cursor_offset())
 +        if self.is_code_editor() {
 +            return false;
 +        }
-+        // KAFZOON Studio patch: the text under the caret decides, so Arabic text is mirrored
-+        // and English text is not, in the same field, whatever the layout direction.
-+        crate::LayoutDirection::global(cx).is_rtl() || self.cursor_in_rtl_run()
++        // KAFZOON Studio patch: the text under the caret decides too, so Arabic text is
++        // mirrored and English text is not, in the same field, whatever the layout direction.
++        (crate::LayoutDirection::global(cx).is_rtl()
++            && self.line_is_rtl_at(self.active_selection().cursor_offset()))
++            || self.cursor_in_rtl_run()
      }
  
 +    /// Where Left or Right (by one character, or with `word` by one word) takes the active
@@ -225,6 +243,12 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 +        }
 +    }
 +
+     /// Whether the line containing `offset` is a right-to-left paragraph.
+     fn line_is_rtl_at(&self, offset: usize) -> bool {
+         use unicode_bidi::{BidiClass, bidi_class};
+@@ -350,6 +484,9 @@
+     }
+ 
      pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
 +        if self.move_visually(false, false, cx) {
 +            return;
@@ -232,7 +256,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          if self.arrows_mirrored(cx) {
              self.move_forward(window, cx);
          } else {
-@@ -332,6 +469,9 @@
+@@ -358,6 +495,9 @@
      }
  
      pub(super) fn right(&mut self, _: &MoveRight, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,7 +266,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          if self.arrows_mirrored(cx) {
              self.move_backward(window, cx);
          } else {
-@@ -364,6 +504,8 @@
+@@ -390,6 +530,8 @@
              window,
              cx,
          );
@@ -251,7 +275,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  
      /// Moves every caret one character toward the end of the text.
-@@ -391,6 +533,8 @@
+@@ -417,6 +559,8 @@
              window,
              cx,
          );
@@ -260,7 +284,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      }
  
      pub(super) fn up(&mut self, action: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
-@@ -484,6 +628,9 @@
+@@ -510,6 +654,9 @@
          window: &mut Window,
          cx: &mut Context<Self>,
      ) {
@@ -270,7 +294,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.move_all_cursors(
              move |s, sel| {
-@@ -506,6 +653,9 @@
+@@ -532,6 +679,9 @@
          window: &mut Window,
          cx: &mut Context<Self>,
      ) {
@@ -280,7 +304,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.move_all_cursors(
              move |s, sel| {
-@@ -521,4 +671,13 @@
+@@ -547,4 +697,13 @@
              cx,
          );
      }
@@ -297,7 +321,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/base/selection.rs b/gpui-base/src/input/base/selection.rs
 --- a/gpui-base/src/input/base/selection.rs
 +++ b/gpui-base/src/input/base/selection.rs
-@@ -19,6 +19,62 @@
+@@ -34,6 +34,62 @@
  }
  
  impl<M: InputModeKind> InputBaseState<M> {
@@ -363,7 +387,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
 --- a/gpui-base/src/input/base/state.rs
 +++ b/gpui-base/src/input/base/state.rs
-@@ -353,8 +353,60 @@
+@@ -355,8 +355,60 @@
          #[cfg(not(target_os = "macos"))]
          KeyBinding::new("ctrl-h", Replace, Some(CONTEXT)),
      ]);
@@ -424,7 +448,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  /// A mouse position resolved for a columnar (block) selection.
  ///
  /// A position past the end of a short row has no glyph to land on, so `offset` clips to
-@@ -547,6 +599,11 @@
+@@ -549,6 +601,11 @@
      pub(super) show_whitespaces: bool,
      /// This flag tells the renderer to prefer the end of the current visual line.
      pub(crate) cursor_line_end_affinity: bool,
@@ -436,7 +460,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      pub(super) pattern: Option<regex::Regex>,
      pub(super) validate: Option<Box<dyn Fn(&str, &mut App) -> bool + 'static>>,
      /// The step strategy for [`super::NumberInput`] to increment/decrement.
-@@ -1147,6 +1204,7 @@
+@@ -1175,6 +1232,7 @@
              _subscriptions,
              _pending_update: false,
              cursor_line_end_affinity: false,
@@ -444,7 +468,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
              auto_scroll: AutoScroll::default(),
          }
      }
-@@ -1868,6 +1926,9 @@
+@@ -1903,6 +1961,9 @@
  
      pub(super) fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
          self.undo_manager.break_transaction_coalescing();
@@ -454,7 +478,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.select_all_cursors_to(
              move |s, sel| {
-@@ -1882,6 +1943,9 @@
+@@ -1917,6 +1978,9 @@
      }
  
      pub(super) fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
@@ -464,7 +488,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.select_all_cursors_to(
              move |s, sel| {
-@@ -1895,6 +1959,38 @@
+@@ -1930,6 +1994,38 @@
          );
      }
  
@@ -503,7 +527,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      pub(super) fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
          if self.is_single_line() {
              return;
-@@ -2000,6 +2096,12 @@
+@@ -2035,6 +2131,12 @@
          cx: &mut Context<Self>,
      ) {
          self.undo_manager.break_transaction_coalescing();
@@ -516,7 +540,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mirrored = self.arrows_mirrored(cx);
          self.select_all_cursors_to(
              move |s, sel| {
-@@ -3046,8 +3148,49 @@
+@@ -3100,8 +3202,49 @@
          } else {
              self.move_to_with_affinity(offset, None, line_end_affinity, cx)
          }
@@ -566,7 +590,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
      pub(super) fn on_mouse_up(
          &mut self,
          event: &MouseUpEvent,
-@@ -5217,6 +5360,10 @@
+@@ -5678,6 +5821,10 @@
              }))
              .unwrap_or(self.selected_range());
          let range = self.normalize_token_range(range);
@@ -577,7 +601,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  
          // Skip-over as a pure cursor move: a typed closer that already follows
          // the cursor moves past it without touching text or history, so Undo
-@@ -5599,6 +5746,13 @@
+@@ -6062,6 +6209,13 @@
              .offset_to_point(range.end.min(self.text.len()))
              .row;
  
@@ -591,7 +615,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          for (vi, line) in last_layout.lines.iter().enumerate() {
              if start_origin.is_some() && end_origin.is_some() {
                  break;
-@@ -5612,7 +5766,7 @@
+@@ -6075,7 +6229,7 @@
              if start_origin.is_none() && buffer_line == start_row {
                  let local_offset = range.start.saturating_sub(index_offset).min(line.len());
                  let p = line
@@ -600,7 +624,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      .unwrap_or_else(|| point(px(0.), px(0.)));
                  start_origin = Some(p + point(px(0.), y_offset));
              }
-@@ -5620,7 +5774,7 @@
+@@ -6083,7 +6237,7 @@
              if end_origin.is_none() && buffer_line == end_row {
                  let local_offset = range.end.saturating_sub(index_offset).min(line.len());
                  let p = line
@@ -612,7 +636,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/editor/display_map/inline_line.rs b/gpui-base/src/input/editor/display_map/inline_line.rs
 --- a/gpui-base/src/input/editor/display_map/inline_line.rs
 +++ b/gpui-base/src/input/editor/display_map/inline_line.rs
-@@ -84,6 +84,34 @@
+@@ -160,6 +160,34 @@
              }
          }
      }
@@ -650,7 +674,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/editor/display_map/mod.rs b/gpui-base/src/input/editor/display_map/mod.rs
 --- a/gpui-base/src/input/editor/display_map/mod.rs
 +++ b/gpui-base/src/input/editor/display_map/mod.rs
-@@ -19,7 +19,7 @@
+@@ -21,7 +21,7 @@
  
  // Re-export public API
  pub use self::display_map::{DisplayMap, WrappingIndent};
@@ -662,7 +686,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
 --- a/gpui-base/src/input/editor/display_map/text_wrapper.rs
 +++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs
-@@ -1556,6 +1556,20 @@
+@@ -1750,6 +1750,20 @@
      has_background: bool,
  }
  
@@ -683,7 +707,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  impl LineLayout {
      pub(crate) fn new() -> Self {
          Self {
-@@ -1595,13 +1609,19 @@
+@@ -1789,13 +1803,19 @@
  
      /// The edge a paragraph starts at: the right for one whose first strong
      /// character reads right to left (UAX #9, P2 and P3), else the left.
@@ -705,7 +729,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
              TextAlign::Right
          } else {
              TextAlign::Left
-@@ -1703,7 +1723,58 @@
+@@ -1908,7 +1928,58 @@
          last_layout: &LastLayout,
          line_end_affinity: bool,
      ) -> Option<Point<Pixels>> {
@@ -764,7 +788,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          let mut offset_y = px(0.);
  
          for (i, line) in self.wrapped_lines.iter().enumerate() {
-@@ -1721,7 +1792,7 @@
+@@ -1926,7 +1997,7 @@
              };
  
              if matches {
@@ -773,7 +797,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
                      + self.row_x(i, last_layout.content_width);
                  return Some(point(x, offset_y));
              }
-@@ -2825,8 +2896,8 @@
+@@ -3030,8 +3101,8 @@
          // Arabic-Indic digits are weak, so the first strong character decides.
          let mut arabic = LineLayout::new()
              .inline_lines(smallvec::smallvec![row("١٢ مرحبا", 60.), row("hello", 40.)]);
@@ -784,7 +808,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
          assert_eq!(
              arabic.row_x(0, px(100.)),
              px(40.),
-@@ -2835,9 +2906,9 @@
+@@ -3040,9 +3111,9 @@
          assert_eq!(arabic.row_x(1, px(100.)), px(60.));
  
          let english = LineLayout::new().inline_lines(smallvec::smallvec![row("hi مرحبا", 60.)]);
@@ -830,7 +854,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
 diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui-base/src/lib.rs b/gpui-base/src/lib.rs
 --- a/gpui-base/src/lib.rs
 +++ b/gpui-base/src/lib.rs
-@@ -139,7 +139,9 @@
+@@ -143,7 +143,9 @@
  pub use hover_card::{HoverCard, HoverCardState};
  pub use index_path::IndexPath;
  pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
@@ -928,7 +952,7 @@ diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.o
  #[derive(Clone, Copy)]
  enum CharacterKind {
      Word,
-@@ -112,6 +158,31 @@
+@@ -134,6 +180,31 @@
          offset -= 1;
      }
      offset

@@ -8,7 +8,7 @@ root=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/a" "$tmp/b"
-for crate in gpui-pre gpui-pre-apple gpui-base; do
+for crate in gpui gpui_platform_apple gpui-base; do
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n 1)
     curl -sSfL "https://static.crates.io/crates/$crate/$crate-$version.crate" | tar -xzf - -C "$tmp"
     mv "$tmp/$crate-$version" "$tmp/a/$crate"

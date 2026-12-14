@@ -6,8 +6,8 @@ Arabic / English text. Checked on macOS.
 
 Two parts:
 
-- **The patched GPUI crates**: `gpui-pre/`, `gpui-pre-apple/`, `gpui-base/` are the published
-  crates (gpui-pre 0.3.16, gpui-pre-apple 0.3.16, gpui-base 0.13.0) with the fixes described in
+- **The patched GPUI crates**: `gpui/`, `gpui_platform_apple/`, `gpui-base/` are the published
+  crates (gpui 0.3.0, gpui_platform_apple 0.3.0, gpui-base 1.0.0) with the fixes described in
   [`patches/README.md`](patches/README.md). The differences are in `patches/*.patch`.
 - **`gpui-arabic/`**: a small crate with what each app needs on top: follow the chosen keyboard,
   the direction of a text, fields and paragraphs aligned to their text.
@@ -25,7 +25,7 @@ new app.
 | keyboard detection (`gpui_arabic::init`) | yes | no: left to right | no: left to right | no: left to right |
 
 cosmic-text lists a right-to-left line's glyphs from right to left, CoreText from left to right;
-the patched `gpui-pre` turns the first into the second, so the same fixes hold
+the patched `gpui` turns the first into the second, so the same fixes hold
 (`patches/README.md`). In the browser the keys follow the system it runs on: on a Mac
 Option+Left/Right by word and Cmd+C/V, as in a Mac app (GPUI Kit alone gives the browser those
 of Linux and Windows; the patched `gpui-base` adds the Mac's).
@@ -40,11 +40,12 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the wasm-bindgen i
 
 An app for the browser takes gpui-kit without its default `web-threads`, which needs nightly
 Rust, and starts from `#[wasm_bindgen(start)]` instead of `main` (see `example/Cargo.toml`,
-`example/src/main.rs`):
+`example/src/main.rs`). The feature `gpui-pre` kept its name in gpui-kit 1.0; it selects the
+official GPUI:
 
 ```toml
 [target.'cfg(target_family = "wasm")'.dependencies]
-gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "component"] }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component"] }
 wasm-bindgen = "0.2"
 ```
 
@@ -56,18 +57,22 @@ ignores that section in a library. So every app needs these lines:
 
 ```toml
 [dependencies]
-gpui-kit = "=0.13.0"
-gpui-arabic = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.3.0" }
+gpui-kit = "=1.0.0"
+gpui-arabic = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.4.0" }
 
 [patch.crates-io]
-gpui-pre       = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.3.0" }
-gpui-pre-apple = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.3.0" }
-gpui-base      = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.3.0" }
+gpui                = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.4.0" }
+gpui_platform_apple = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.4.0" }
+gpui-base           = { git = "https://github.com/mohaawadi/gpui-arabic", tag = "v0.4.0" }
 ```
 
 Use the same tag on all four lines. Cargo finds each crate by its name in the repository.
 Each release belongs to one gpui-kit: `v0.1.0` to 0.11.0, `v0.2.0` to 0.12.0, `v0.3.0` to
-0.13.0.
+0.13.0, `v0.4.0` to 1.0.0.
+
+From 0.13 to 1.0: gpui-kit 1.0 uses the official GPUI (`gpui`, `gpui_platform_apple`) instead
+of `gpui-pre` and `gpui-pre-apple`, so the two `[patch]` lines take the new names. With the old
+names Cargo warns `Patch ... was not used` and the Arabic fixes are missing.
 
 `gpui-arabic` turns on gpui-kit's `component` feature (inputs, labels), which is not a default
 since gpui-kit 0.12. gpui-kit 0.12 needs a newer Rust than 1.98 (1.100.1 works):
@@ -101,11 +106,11 @@ div().text_dir(gpui_arabic::starts_rtl(&text))
 
 Text areas (`Textarea`) need nothing: each paragraph takes the direction of its first letter.
 
-**Check** that the patch is used: `cargo tree -i gpui-pre` must show this repository, not
+**Check** that the patch is used: `cargo tree -i gpui` must show this repository, not
 crates.io. The warning `Patch ... was not used in the crate graph` means the versions do not
 match (see below), and the Arabic fixes are missing.
 
-**Keep `gpui-kit = "=0.13.0"`.** The patched crates belong to that version. With a newer
+**Keep `gpui-kit = "=1.0.0"`.** The patched crates belong to that version. With a newer
 gpui-kit, Cargo takes the unpatched crates from crates.io, only warns, and the Arabic bugs come
 back.
 
@@ -116,7 +121,7 @@ The repository is public: Cargo fetches it with no login. (For a private fork, C
 
 Work here: `example/` uses the patched copies directly (`[patch.crates-io]` with `path` in this
 repository's `Cargo.toml`). To try a change in an app before a release, point its four lines at
-the local copy instead, e.g. `gpui-pre = { path = "../gpui-arabic/gpui-pre" }` and
+the local copy instead, e.g. `gpui = { path = "../gpui-arabic/gpui" }` and
 `gpui-arabic = { path = "../gpui-arabic/gpui-arabic" }`.
 
 Release:
@@ -144,13 +149,13 @@ GPUI Kit publishes a version every week or so, and each needs its own patched cr
 
 ```sh
 ./upgrade.sh                  # the newest gpui-kit: what changed for Arabic (changes nothing)
-./upgrade.sh check 0.12.0     # the same for a given version
-./upgrade.sh apply 0.12.0     # move this repository to it
+./upgrade.sh check 1.1.0      # the same for a given version
+./upgrade.sh apply 1.1.0      # move this repository to it
 ```
 
 `check` says, for that version:
 
-1. which `gpui-pre`, `gpui-pre-apple` and `gpui-base` it brings;
+1. which `gpui`, `gpui_platform_apple` and `gpui-base` it brings;
 2. **whether upstream has fixed Arabic**: the Arabic checks against the crates as published,
    without the patches. A check that passes there is printed `FIXED UPSTREAM`: that patch is no
    longer needed (exit code 3). When all pass, GPUI handles Arabic and this repository is down
@@ -160,7 +165,7 @@ GPUI Kit publishes a version every week or so, and each needs its own patched cr
 4. whether all checks pass with the patches applied.
 
 `apply` replaces the three crates by the published ones, applies the patches and, unless some
-part conflicts (left as `*.rej` to redo by hand, then `./upgrade.sh finish 0.12.0`), updates the
+part conflicts (left as `*.rej` to redo by hand, then `./upgrade.sh finish 1.1.0`), updates the
 version pins here, builds, runs the checks, writes the patches again and prints the release
 commands. It needs a clean working tree.
 

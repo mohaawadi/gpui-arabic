@@ -1,15 +1,19 @@
 # Arabic / RTL fixes for GPUI
 
-Patched copies of `gpui-pre` (Zed's GPUI), `gpui-pre-apple` (its macOS text system) and
-`gpui-base` (GPUI Kit's input), now gpui-pre 0.3.16, gpui-pre-apple 0.3.16, gpui-base 0.13.0
-(for gpui-kit 0.13.0), are the directories `gpui-pre/`, `gpui-pre-apple/` and `gpui-base/` of this
+Patched copies of `gpui` (Zed's GPUI), `gpui_platform_apple` (its macOS text system) and
+`gpui-base` (GPUI Kit's input), now gpui 0.3.0, gpui_platform_apple 0.3.0, gpui-base 1.0.0
+(for gpui-kit 1.0.0), are the directories `gpui/`, `gpui_platform_apple/` and `gpui-base/` of this
 repository; an app puts them in place of the crates.io
 versions through `[patch.crates-io]` (see `../README.md`).
 All are Apache-2.0 (`*/LICENSE-APACHE`). The `.patch` files here are the differences against the
 published crates (`diff -ruN`), so they can be reviewed or sent upstream. After changing a patched
 crate, `./patches/regenerate.sh` writes them again.
 
-## gpui-pre.patch (`src/text_system/line_layout.rs`, `line.rs`, `window.rs`, `Cargo.toml`)
+Up to gpui-kit 0.13 the first two were `gpui-pre` and `gpui-pre-apple`, GPUI Kit's snapshots of
+GPUI; gpui-kit 1.0 uses the official crates, so the patches moved to them (the same changes, as
+in the upstream port of the GPUI part: `gpui/` is GPUI 0.3.0 plus that port).
+
+## gpui.patch (`src/text_system/line_layout.rs`, `line.rs`, `window.rs`, `Cargo.toml`)
 Letter direction (`is_rtl_letter`, `strong_direction`) comes from the Unicode bidi classes (L, R, AL)
 of the `unicode-bidi` crate, no hand-written ranges. Test: `bidi_tests` (run it in a standalone crate:
 the patched crates' dev-dependencies are not resolved in this workspace). A cluster's direction is the
@@ -63,7 +67,7 @@ CoreText gives glyphs in visual order; inside a right-to-left run the byte index
   aside) lies right of the last one of another cluster. Lines with no letter at or above U+0590
   return at once.
 
-## gpui-pre-apple.patch (1 file: `src/text_system.rs`)
+## gpui_platform_apple.patch (1 file: `src/text_system.rs`)
 CoreText's glyph y offsets grow upward, GPUI's screen y downward; the offset was copied as it
 is, so a mark the font raises was drawn that much lower: tanween over an alef sat in the middle
 of the alef. The y offset is negated when the glyphs are read from CoreText.
@@ -81,7 +85,9 @@ gap on the right of Arabic text (and the text jumped left). The line is shifted 
 - `input/base/element.rs`, `inline_line.rs`: the selection is painted as one rectangle per visual
   span (it was one rectangle from the start's x to the end's x, wrong when start is right of end).
 - `input/base/selection.rs`, `movement.rs`: Left/Right (also with word and Shift) mirror by the
-  direction of the text at the caret, not only by the global layout direction.
+  direction of the text at the caret, not only by the global layout direction. gpui-base 1.0
+  mirrors them in a right-to-left layout only on a right-to-left line (`line_is_rtl_at`); the
+  patch keeps that and adds the text at the caret (`cursor_in_rtl_run`).
 - `layout_direction.rs`, `lib.rs`, `input/editor/display_map/text_wrapper.rs`, `input/base/element.rs`:
   in a text area each paragraph aligns by its first strong letter; a paragraph with none yet
   (a new empty line, digits, emoji) now follows the keyboard: `set_neutral_paragraph_rtl(bool, cx)`
@@ -129,19 +135,19 @@ CoreText (macOS) and, with `cosmic`, with cosmic-text, the text system of Linux 
 `../.github/workflows/platforms.yml`). With the patches all pass in both. Without the glyph
 order fix seven of the cosmic-text checks failed. `upgrade.sh` takes "fixed upstream" from the
 CoreText run only: `mark-height` and `trailing-space-rtl` were never broken in cosmic-text. Against the
-published 0.11 and 0.12 crates all ten fail, against 0.13 nine (`double-click-word` is
+published 0.11 and 0.12 crates all ten fail, against 0.13 and 1.0 nine (`double-click-word` is
 upstream); with the patches all pass. When a check passes without the patches, the part
 named here can go:
 
 | check                 | fix (patch, part)                                                        |
 | --------------------- | ------------------------------------------------------------------------ |
-| `caret-arabic`        | gpui-pre: `x_for_index` knows each cluster's direction                   |
-| `click-arabic`        | gpui-pre: `closest_index_for_x` knows each cluster's direction           |
-| `digits-in-arabic`    | gpui-pre: cluster direction from bidi embedding levels; edge of the embedded run |
-| `mark-with-letter`    | gpui-pre: combining marks belong to their letter's cluster               |
-| `mark-height`         | gpui-pre-apple: the glyph y offset is negated                            |
-| `trailing-space-rtl`  | gpui-pre-apple: a right-to-left line is shifted to start at x = 0        |
-| `arrows-mixed`        | gpui-base: visual arrows, caret affinity (with gpui-pre `visual_neighbor`) |
+| `caret-arabic`        | gpui: `x_for_index` knows each cluster's direction                       |
+| `click-arabic`        | gpui: `closest_index_for_x` knows each cluster's direction               |
+| `digits-in-arabic`    | gpui: cluster direction from bidi embedding levels; edge of the embedded run |
+| `mark-with-letter`    | gpui: combining marks belong to their letter's cluster                   |
+| `mark-height`         | gpui_platform_apple: the glyph y offset is negated                       |
+| `trailing-space-rtl`  | gpui_platform_apple: a right-to-left line is shifted to start at x = 0   |
+| `arrows-mixed`        | gpui-base: visual arrows, caret affinity (with gpui `visual_neighbor`)   |
 | `word-move-arabic`    | gpui-base: visual word moves                                             |
 | `double-click-word`   | upstream since gpui-base 0.13 (`is_word_character`): no patch part left  |
 | `shift-select-arabic` | gpui-base: selection by keyboard in reading order                        |

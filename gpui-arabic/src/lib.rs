@@ -1,7 +1,7 @@
 //! Arabic and other right-to-left text in GPUI Kit apps.
 //!
 //! The fixes inside GPUI itself (caret, selection, clicks, wrapping, marks, arrows, word
-//! moves) are in the patched crates of this repository (`gpui-pre`, `gpui-pre-apple`,
+//! moves) are in the patched crates of this repository (`gpui`, `gpui_platform_apple`,
 //! `gpui-base`). An app puts them in place with `[patch.crates-io]` in its own `Cargo.toml`
 //! (see the README); this crate cannot do that for it. What it adds on top:
 //!

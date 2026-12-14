@@ -1,0 +1,737 @@
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui/Cargo.toml b/gpui/Cargo.toml
+--- a/gpui/Cargo.toml
++++ b/gpui/Cargo.toml
+@@ -543,6 +543,9 @@
+ [dependencies.ttf-parser]
+ version = "0.25"
+ 
++[dependencies.unicode-bidi]
++version = "0.3.18"
++
+ [dependencies.unicode-segmentation]
+ version = "1.10"
+ 
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui/src/text_system/line.rs b/gpui/src/text_system/line.rs
+--- a/gpui/src/text_system/line.rs
++++ b/gpui/src/text_system/line.rs
+@@ -50,6 +50,41 @@
+ }
+ 
+ impl ShapedLine {
++    /// The x of the caret at byte `index`, knowing the text's directions.
++    /// Without the text, a lone Arabic letter gets its caret on the wrong side.
++    pub fn x_for_index(&self, index: usize) -> Pixels {
++        self.layout.x_for_index_with(Some(&self.text), index)
++    }
++
++    /// [`Self::x_for_index`] with the caret's side at a direction boundary, see
++    /// [`LineLayout::x_for_index_affinity`].
++    pub fn x_for_index_affinity(&self, index: usize, upstream: Option<bool>) -> Pixels {
++        self.layout
++            .x_for_index_affinity(Some(&self.text), index, upstream)
++    }
++
++    /// The caret stop next to the caret on screen, see [`LineLayout::visual_neighbor`].
++    pub fn visual_neighbor(
++        &self,
++        index: usize,
++        upstream: Option<bool>,
++        to_right: bool,
++    ) -> Option<Option<(usize, bool)>> {
++        self.layout
++            .visual_neighbor(Some(&self.text), index, upstream, to_right)
++    }
++
++    /// The caret position nearest to `x`, knowing the text's directions.
++    pub fn closest_index_for_x(&self, x: Pixels) -> usize {
++        self.layout.closest_index_for_x_with(Some(&self.text), x)
++    }
++
++    /// The x spans a byte range covers, knowing the text's directions.
++    pub fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
++        self.layout
++            .selection_spans_with(Some(&self.text), start, end)
++    }
++
+     /// Returns a forward-only cursor for this shaped line.
+     pub fn cursor(&self) -> ShapedLineCursor<'_> {
+         assert_eq!(
+@@ -298,7 +333,7 @@
+             let (piece, rest) = remainder.split_at(byte_index - previous_index);
+             *remainder = rest;
+             self.byte_index = byte_index;
+-            self.x_offset = self.line.layout.x_for_index(byte_index);
++            self.x_offset = self.line.x_for_index(byte_index);
+             return piece;
+         }
+         let mut runs = Vec::new();
+@@ -547,6 +582,10 @@
+         let mut current_underline: Option<(Point<Pixels>, UnderlineStyle, Range<usize>)> = None;
+         let mut current_strikethrough: Option<(Point<Pixels>, StrikethroughStyle)> = None;
+         let text_system = window.text_system().clone();
++        // A right-to-left paragraph's chunks come left to right, which is last line first:
++        // draw them bottom up.
++        let rtl = layout.is_rtl_paragraph() && !wrap_boundaries.is_empty();
++        let line_step = if rtl { -line_height } else { line_height };
+         let mut glyph_origin = point(
+             aligned_origin_x(
+                 origin,
+@@ -556,7 +595,11 @@
+                 layout,
+                 wraps.peek(),
+             ),
+-            origin.y,
++            if rtl {
++                origin.y + line_height * wrap_boundaries.len() as f32
++            } else {
++                origin.y
++            },
+         );
+         // Each glyph is placed from an anchor, not by adding up the steps from the start of
+         // the line: in f32 the sum drifts by whole pixels over thousands of glyphs.
+@@ -622,7 +665,7 @@
+                         layout,
+                         wraps.peek(),
+                     );
+-                    glyph_origin.y += line_height;
++                    glyph_origin.y += line_step;
+                     anchor_x = glyph_origin.x;
+                     anchor_position = glyph.position.x;
+                 }
+@@ -805,6 +848,9 @@
+     window.paint_layer(|window| {
+         let mut decoration_runs = decoration_runs.iter();
+         let mut wraps = wrap_boundaries.iter().peekable();
++        // Bottom up for a right-to-left paragraph, as in `paint_line`.
++        let rtl = layout.is_rtl_paragraph() && !wrap_boundaries.is_empty();
++        let line_step = if rtl { -line_height } else { line_height };
+         let mut run_end = 0;
+         let mut current_background: Option<(Point<Pixels>, Hsla)> = None;
+         let text_system = window.text_system().clone();
+@@ -817,7 +863,11 @@
+                 layout,
+                 wraps.peek(),
+             ),
+-            origin.y,
++            if rtl {
++                origin.y + line_height * wrap_boundaries.len() as f32
++            } else {
++                origin.y
++            },
+         );
+         // Each glyph is placed from an anchor, not by adding up the steps from the start of
+         // the line: in f32 the sum drifts by whole pixels over thousands of glyphs.
+@@ -860,7 +910,7 @@
+                         layout,
+                         wraps.peek(),
+                     );
+-                    glyph_origin.y += line_height;
++                    glyph_origin.y += line_step;
+                     anchor_x = glyph_origin.x;
+                     anchor_position = glyph.position.x;
+                 }
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui/src/text_system/line_layout.rs b/gpui/src/text_system/line_layout.rs
+--- a/gpui/src/text_system/line_layout.rs
++++ b/gpui/src/text_system/line_layout.rs
+@@ -1,5 +1,5 @@
+ use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
+-use gpui_util::collections::{FxHashMap, FxHashSet};
++use gpui_util::collections::{FxHashMap, FxHashSet, FxHasher};
+ use itertools::Itertools;
+ use smallvec::SmallVec;
+ use std::{
+@@ -8,6 +8,7 @@
+     cmp,
+     hash::{Hash, Hasher},
+     ops::Range,
++    rc::Rc,
+     sync::{
+         Arc,
+         atomic::{AtomicUsize, Ordering},
+@@ -245,6 +246,92 @@
+     pub is_emoji: bool,
+ }
+ 
++/// A letter of a right-to-left script (Arabic, Hebrew, Syriac, Thaana, N'Ko, ...): Unicode bidi
++/// class R or AL (UAX #9), from the `unicode-bidi` tables.
++fn is_rtl_letter(c: char) -> bool {
++    use unicode_bidi::{BidiClass, bidi_class};
++    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
++}
++
++/// A combining mark drawn over or under its letter: Arabic harakat, tanween, shadda, sukun,
++/// superscript alef, Quranic marks; Hebrew points; generic combining diacritics.
++fn is_combining_mark(c: char) -> bool {
++    matches!(
++        c,
++        '\u{0300}'..='\u{036F}'
++            | '\u{0591}'..='\u{05BD}'
++            | '\u{05BF}'
++            | '\u{05C1}'..='\u{05C2}'
++            | '\u{05C4}'..='\u{05C5}'
++            | '\u{05C7}'
++            | '\u{0610}'..='\u{061A}'
++            | '\u{064B}'..='\u{065F}'
++            | '\u{0670}'
++            | '\u{06D6}'..='\u{06DC}'
++            | '\u{06DF}'..='\u{06E4}'
++            | '\u{06E7}'..='\u{06E8}'
++            | '\u{06EA}'..='\u{06ED}'
++            | '\u{08D3}'..='\u{08E1}'
++            | '\u{08E3}'..='\u{08FF}'
++    )
++}
++
++/// Glyphs in left-to-right order on screen, as CoreText gives them and as the rest of this file
++/// reads them. cosmic-text (Linux, the browser) gives a right-to-left paragraph's glyphs from
++/// right to left; this reverses those (runs and glyphs) and leaves any other line as it is.
++/// Told apart by the base glyphs (combining marks sit at offsets inside their letter): the
++/// first and last of different clusters, right to left when the first is further right.
++///
++fn into_left_to_right_order(layout: &mut LineLayout, text: &str) {
++    if !text.chars().any(|c| c >= '\u{0590}') {
++        return;
++    }
++    let is_base = |glyph: &&ShapedGlyph| {
++        !text
++            .get(glyph.index..)
++            .and_then(|rest| rest.chars().next())
++            .is_some_and(is_combining_mark)
++    };
++    let mut bases = layout
++        .runs
++        .iter()
++        .flat_map(|run| run.glyphs.iter())
++        .filter(is_base);
++    let Some(first) = bases.next() else {
++        return;
++    };
++    let Some(last) = bases.rfind(|glyph| glyph.index != first.index) else {
++        return;
++    };
++    if first.position.x <= last.position.x {
++        return;
++    }
++    layout.runs.reverse();
++    for run in &mut layout.runs {
++        let mut glyphs = std::mem::take(&mut run.glyphs).into_vec();
++        glyphs.reverse();
++        run.glyphs = ShapedGlyphs::from_vec(glyphs);
++    }
++}
++
++/// The Unicode bidi embedding level of every byte of `text` (UAX #9; the paragraph direction
++/// is its first strong letter). Odd levels read right to left.
++#[cfg(test)]
++fn bidi_levels(text: &str) -> Vec<unicode_bidi::Level> {
++    unicode_bidi::BidiInfo::new(text, None).levels
++}
++
++/// One shaped cluster of a line, see [`LineLayout::bidi_clusters`].
++struct BidiCluster {
++    start_ix: usize,
++    end_ix: usize,
++    x0: Pixels,
++    x1: Pixels,
++    rtl: bool,
++    /// Whether the paragraph reads right to left.
++    para_rtl: bool,
++}
++
+ impl LineLayout {
+     /// The index for the character at the given x coordinate
+     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
+@@ -265,6 +352,15 @@
+     /// closest_index_for_x returns the character boundary closest to the given x coordinate
+     /// (e.g. to handle aligning up/down arrow keys)
+     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
++        self.closest_index_for_x_with(None, x)
++    }
++
++    /// [`Self::closest_index_for_x`], told the line's text so a lone right-to-left letter is
++    /// known as one.
++    pub fn closest_index_for_x_with(&self, text: Option<&str>, x: Pixels) -> usize {
++        if let Some(clusters) = self.bidi_clusters(text) {
++            return Self::closest_index_in_clusters(&clusters, x);
++        }
+         let mut prev_index = 0;
+         let mut prev_x = px(0.);
+ 
+@@ -295,6 +391,30 @@
+ 
+     /// The x position of the character at the given index
+     pub fn x_for_index(&self, index: usize) -> Pixels {
++        self.x_for_index_with(None, index)
++    }
++
++    /// [`Self::x_for_index`], told the line's text.
++    pub fn x_for_index_with(&self, text: Option<&str>, index: usize) -> Pixels {
++        self.x_for_index_affinity(text, index, None)
++    }
++
++    /// [`Self::x_for_index_with`], told which side of a direction boundary the caret belongs
++    /// to: `Some(true)` to the character before `index` (after typing it or moving forward
++    /// over it), `Some(false)` to the one after it, `None` to guess. Only matters where a
++    /// right-to-left run meets a left-to-right one: there one index has two places on screen.
++    ///
++    pub fn x_for_index_affinity(
++        &self,
++        text: Option<&str>,
++        index: usize,
++        upstream: Option<bool>,
++    ) -> Pixels {
++        if let Some(clusters) = self.bidi_clusters(text) {
++            if let Some(x) = Self::x_in_clusters(&clusters, index, upstream) {
++                return x;
++            }
++        }
+         for run in &self.runs {
+             for glyph in &run.glyphs {
+                 if glyph.index >= index {
+@@ -305,6 +425,356 @@
+         self.width
+     }
+ 
++    /// Glyph clusters in visual (left to right) order, with each one's logical byte range and
++    /// direction. Returns `None` when no glyph runs right to left, so left-to-right lines keep
++    /// the plain code paths above.
++    ///
++    /// CoreText hands glyphs over in visual order, and inside a right-to-left run the byte
++    /// index of the glyphs decreases as x grows. A glyph's width is the distance to the next
++    /// glyph in visual order.
++    ///
++    /// The result is kept in a small per-thread cache keyed by the line's content (text, glyph
++    /// indices and positions, size), so the caret, a click or a selection on the same line in
++    /// the same or later frames do not redo the bidi analysis. Lines with no right-to-left text
++    /// return before any of it.
++    fn bidi_clusters(&self, text: Option<&str>) -> Option<Rc<Vec<BidiCluster>>> {
++        let mut glyphs = self.runs.iter().flat_map(|run| run.glyphs.iter());
++        let mut prev = glyphs.next()?.index;
++        // With the text at hand a single right-to-left letter counts too (it has no
++        // neighbour whose index could fall). Letters below U+0590 are never right to left:
++        // checking that first keeps Latin text off the bidi tables.
++        let mut has_rtl =
++            text.is_some_and(|t| t.chars().any(|c| c >= '\u{0590}' && is_rtl_letter(c)));
++        for glyph in glyphs {
++            if has_rtl || glyph.index < prev {
++                has_rtl = true;
++                break;
++            }
++            prev = glyph.index;
++        }
++        if !has_rtl {
++            return None;
++        }
++
++        let key = {
++            let mut hasher = FxHasher::default();
++            text.hash(&mut hasher);
++            (self.len, self.width.0.to_bits(), self.font_size.0.to_bits()).hash(&mut hasher);
++            for run in &self.runs {
++                (run.font_id.0, run.glyphs.len()).hash(&mut hasher);
++                for glyph in &run.glyphs {
++                    (glyph.index, glyph.position.x.0.to_bits()).hash(&mut hasher);
++                }
++            }
++            hasher.finish()
++        };
++        thread_local! {
++            static CACHE: RefCell<Vec<(u64, Rc<Vec<BidiCluster>>)>> = const { RefCell::new(Vec::new()) };
++        }
++        const CACHE_SIZE: usize = 16;
++        if let Some(found) = CACHE.with_borrow_mut(|cache| {
++            let i = cache.iter().position(|(k, _)| *k == key)?;
++            let entry = cache.remove(i);
++            let clusters = entry.1.clone();
++            cache.push(entry); // most recently used last
++            Some(clusters)
++        }) {
++            return Some(found);
++        }
++        let clusters = Rc::new(self.compute_bidi_clusters(text));
++        CACHE.with_borrow_mut(|cache| {
++            if cache.len() >= CACHE_SIZE {
++                cache.remove(0);
++            }
++            cache.push((key, clusters.clone()));
++        });
++        Some(clusters)
++    }
++
++    /// The work of [`Self::bidi_clusters`], for a line known to have right-to-left text.
++    fn compute_bidi_clusters(&self, text: Option<&str>) -> Vec<BidiCluster> {
++        // One cluster per run of glyphs that share a byte index. A combining mark (shadda,
++        // tanween, ...) belongs to its letter's cluster: its glyph is drawn over the letter
++        // and is no place for the caret.
++        let mut clusters: Vec<BidiCluster> = Vec::new();
++        for glyph in self.runs.iter().flat_map(|run| run.glyphs.iter()) {
++            let is_mark = text
++                .and_then(|t| t.get(glyph.index..))
++                .and_then(|rest| rest.chars().next())
++                .is_some_and(is_combining_mark);
++            if is_mark {
++                continue;
++            }
++            match clusters.last_mut() {
++                Some(last) if last.start_ix == glyph.index => {}
++                _ => clusters.push(BidiCluster {
++                    start_ix: glyph.index,
++                    end_ix: glyph.index,
++                    x0: glyph.position.x,
++                    x1: glyph.position.x,
++                    rtl: false,
++                    para_rtl: false,
++                }),
++            }
++        }
++        let count = clusters.len();
++        for i in 0..count {
++            clusters[i].x1 = if i + 1 < count {
++                clusters[i + 1].x0
++            } else {
++                self.width
++            };
++        }
++        // Direction: with the text at hand, the Unicode bidi embedding level of the cluster's
++        // first character (UAX #9, from `unicode-bidi`): odd levels read right to left. This
++        // needs nothing from the platform's glyph order. Without the text, or for an index the
++        // levels do not cover, fall back to the neighbours in visual order.
++        let info = text
++            .filter(|t| !t.is_empty())
++            .map(|t| unicode_bidi::BidiInfo::new(t, None));
++        let levels = info.as_ref().map(|info| &info.levels);
++        for i in 0..count {
++            let here = clusters[i].start_ix;
++            clusters[i].rtl = match levels.as_ref().and_then(|levels| levels.get(here)) {
++                Some(level) => level.is_rtl(),
++                None => {
++                    let next_smaller = i + 1 < count && clusters[i + 1].start_ix < here;
++                    let prev_larger = i > 0 && clusters[i - 1].start_ix > here;
++                    next_smaller || prev_larger
++                }
++            };
++        }
++        let para_rtl = match &info {
++            Some(info) => info.paragraphs.first().map_or(false, |p| p.level.is_rtl()),
++            None => self.is_rtl_paragraph(),
++        };
++        for cluster in clusters.iter_mut() {
++            cluster.para_rtl = para_rtl;
++        }
++        // A cluster ends where the next one, in logical order, begins.
++        let mut starts: Vec<usize> = clusters.iter().map(|c| c.start_ix).collect();
++        starts.sort_unstable();
++        starts.dedup();
++        for cluster in clusters.iter_mut() {
++            let pos = starts.partition_point(|&s| s <= cluster.start_ix);
++            cluster.end_ix = starts.get(pos).copied().unwrap_or(self.len);
++        }
++        clusters
++    }
++
++    /// The x of the caret at byte `index`: the edge of the cluster it sits before, or else of
++    /// the one it sits after. `None` when the index is inside a cluster.
++    fn x_in_clusters(
++        clusters: &[BidiCluster],
++        index: usize,
++        upstream: Option<bool>,
++    ) -> Option<Pixels> {
++        let next = clusters.iter().find(|c| c.start_ix == index);
++        // The cluster that ends here, or that holds the index (between a letter and its marks).
++        let prev = clusters
++            .iter()
++            .find(|c| c.start_ix < index && index <= c.end_ix);
++        let trailing = |c: &BidiCluster| if c.rtl { c.x0 } else { c.x1 };
++        let leading = |c: &BidiCluster| if c.rtl { c.x1 } else { c.x0 };
++        match (prev, next) {
++            // Between runs of different direction the two edges are far apart on screen. The
++            // caret goes to the edge of the embedded run (the one whose direction differs from
++            // the paragraph's): before it, at its start; after it, at its end. So after typing
++            // a digit or a Latin word inside Arabic text the caret stays after it.
++            //
++            // The caret knows its side: after what was typed or passed over, or before it.
++            (Some(prev), Some(next)) if prev.rtl != next.rtl && upstream.is_some() => {
++                Some(if upstream == Some(true) {
++                    trailing(prev)
++                } else {
++                    leading(next)
++                })
++            }
++            (Some(prev), Some(next)) if prev.rtl != next.rtl => {
++                if next.rtl != next.para_rtl {
++                    Some(leading(next))
++                } else {
++                    Some(trailing(prev))
++                }
++            }
++            (_, Some(next)) => Some(leading(next)),
++            (Some(prev), None) => Some(trailing(prev)),
++            (None, None) => None,
++        }
++    }
++
++    /// The caret stop next to the caret at `index` on screen, to the right or to the left: the
++    /// far edge of the cluster the caret passes over, as `(index, upstream)` for
++    /// [`Self::x_for_index_affinity`]. `Some(None)` at the left or right end of the line;
++    /// `None` when the line has no right-to-left text (left-to-right lines keep logical
++    /// arrows). Arrow keys that move visually never jump across a run of the other
++    /// direction.
++    pub fn visual_neighbor(
++        &self,
++        text: Option<&str>,
++        index: usize,
++        upstream: Option<bool>,
++        to_right: bool,
++    ) -> Option<Option<(usize, bool)>> {
++        let clusters = self.bidi_clusters(text)?;
++        let Some(x) = Self::x_in_clusters(&clusters, index, upstream) else {
++            return Some(None);
++        };
++        // Clusters come in visual order; skip any that would not move the caret.
++        let eps = px(0.5);
++        Some(if to_right {
++            clusters
++                .iter()
++                .find(|c| c.x0 >= x - eps && c.x1 > x + eps)
++                .map(|c| {
++                    if c.rtl {
++                        (c.start_ix, false)
++                    } else {
++                        (c.end_ix, true)
++                    }
++                })
++        } else {
++            clusters
++                .iter()
++                .rev()
++                .find(|c| c.x1 <= x + eps && c.x0 < x - eps)
++                .map(|c| {
++                    if c.rtl {
++                        (c.end_ix, true)
++                    } else {
++                        (c.start_ix, false)
++                    }
++                })
++        })
++    }
++
++    /// The caret position (byte index) nearest to `x`.
++    fn closest_index_in_clusters(clusters: &[BidiCluster], x: Pixels) -> usize {
++        for c in clusters {
++            if x < c.x1 {
++                let left_half = x < (c.x0 + c.x1) / 2.;
++                // The left half of an LTR cluster is closest to its start; of an RTL one, its end.
++                return if left_half != c.rtl {
++                    c.start_ix
++                } else {
++                    c.end_ix
++                };
++            }
++        }
++        match clusters.last() {
++            Some(c) if c.rtl => c.start_ix,
++            Some(c) => c.end_ix,
++            None => 0,
++        }
++    }
++
++    /// The x spans, in visual order, that the byte range `start..end` covers on this line.
++    ///
++    /// A left-to-right line has one span. In a line with right-to-left runs the range can
++    /// cover several separate stretches, and each one is returned on its own, so a
++    /// selection is painted exactly where its characters are.
++    pub fn selection_spans(&self, start: usize, end: usize) -> Vec<(Pixels, Pixels)> {
++        self.selection_spans_with(None, start, end)
++    }
++
++    /// [`Self::selection_spans`], told the line's text.
++    pub fn selection_spans_with(
++        &self,
++        text: Option<&str>,
++        start: usize,
++        end: usize,
++    ) -> Vec<(Pixels, Pixels)> {
++        let Some(clusters) = self.bidi_clusters(text) else {
++            return vec![(self.x_for_index(start), self.x_for_index(end))];
++        };
++        let mut spans: Vec<(Pixels, Pixels)> = Vec::new();
++        for c in clusters
++            .iter()
++            .filter(|c| c.start_ix >= start && c.start_ix < end)
++        {
++            match spans.last_mut() {
++                Some(last) if last.1 == c.x0 => last.1 = c.x1,
++                _ => spans.push((c.x0, c.x1)),
++            }
++        }
++        if spans.is_empty() {
++            let x = self.x_for_index(start);
++            spans.push((x, x));
++        }
++        spans
++    }
++
++    /// Whether the paragraph reads right to left: CoreText ordered it with its logical start
++    /// at the right, so the leftmost glyph comes later in the text than the rightmost.
++    ///
++    pub fn is_rtl_paragraph(&self) -> bool {
++        let first = self.runs.iter().flat_map(|run| run.glyphs.iter()).next();
++        let last = self
++            .runs
++            .iter()
++            .rev()
++            .flat_map(|run| run.glyphs.iter().rev())
++            .next();
++        matches!((first, last), (Some(first), Some(last)) if first.index > last.index)
++    }
++
++    /// Wrapping for a right-to-left paragraph: lines are filled from the right edge, breaking
++    /// at spaces, so the first line holds the start of the text. Returns the first glyph (in
++    /// visual order) of every chunk but the leftmost; `paint_line` draws the chunks bottom up.
++    /// The left-to-right scan would put the end of the text on the first line.
++    fn compute_wrap_boundaries_rtl(
++        &self,
++        text: &str,
++        wrap_width: Pixels,
++        max_lines: Option<usize>,
++    ) -> SmallVec<[WrapBoundary; 1]> {
++        // One entry per cluster (glyphs sharing a byte index), in visual order.
++        let mut glyphs: Vec<(WrapBoundary, usize, Pixels)> = Vec::new();
++        for (run_ix, run) in self.runs.iter().enumerate() {
++            for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
++                if glyphs
++                    .last()
++                    .is_some_and(|(_, index, _)| *index == glyph.index)
++                {
++                    continue;
++                }
++                glyphs.push((
++                    WrapBoundary { run_ix, glyph_ix },
++                    glyph.index,
++                    glyph.position.x,
++                ));
++            }
++        }
++        let right_of = |i: usize| glyphs.get(i + 1).map_or(self.width, |g| g.2);
++        let is_space = |i: usize| text.as_bytes().get(glyphs[i].1) == Some(&b' ');
++
++        let mut starts: SmallVec<[WrapBoundary; 1]> = SmallVec::new();
++        let mut line_right = self.width;
++        let mut space: Option<usize> = None;
++        let mut i = glyphs.len();
++        while i > 0 {
++            i -= 1;
++            let too_wide = line_right - glyphs[i].2 > wrap_width;
++            // A glyph wider than the whole line still gets a line of its own.
++            if too_wide && right_of(i) < line_right {
++                if max_lines.is_some_and(|max| starts.len() + 1 >= max) {
++                    break;
++                }
++                // Break at the last space seen on this line, else right of this glyph.
++                let start = space.take().unwrap_or(i + 1);
++                starts.push(glyphs[start].0);
++                line_right = glyphs[start].2;
++                i = start;
++                continue;
++            }
++            if is_space(i) {
++                space = Some(i);
++            }
++        }
++        starts.reverse();
++        starts
++    }
++
+     /// The corresponding Font at the given index
+     pub fn font_id_for_index(&self, index: usize) -> Option<FontId> {
+         for run in &self.runs {
+@@ -377,6 +847,9 @@
+         max_lines: Option<usize>,
+         scratch: &mut WrapScratch,
+     ) -> SmallVec<[WrapBoundary; 1]> {
++        if self.is_rtl_paragraph() {
++            return self.compute_wrap_boundaries_rtl(text, wrap_width, max_lines);
++        }
+         let mut boundaries = SmallVec::new();
+         let mut current_segment: Option<Range<usize>> = None;
+         let mut last_candidate_ix = None;
+@@ -912,6 +1385,7 @@
+             let mut layout = self
+                 .platform_text_system
+                 .layout_line(&text, font_size, runs);
++            into_left_to_right_order(&mut layout, &text);
+ 
+             if let Some(force_width) = force_width {
+                 apply_force_width_to_layout(&mut layout, force_width);
+@@ -1222,7 +1696,9 @@
+     #[test]
+     fn test_wrap_right_to_left_text() {
+         for (text, indices, expected_boundaries) in [
+-            ("אבג דהו", vec![11, 9, 7, 6, 4, 2, 0], vec![4]),
++            // The space stays at the end of the first line in reading order ("אבג "), as it
++            // does in left-to-right text, instead of starting the second (" דהו").
++            ("אבג דהו", vec![11, 9, 7, 6, 4, 2, 0], vec![3]),
+             ("a אבג b", vec![0, 1, 6, 4, 2, 8, 9], vec![2, 6]),
+         ] {
+             let mut layout = make_layout(
+@@ -1384,5 +1860,42 @@
+ 
+         let clamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), Some(1));
+         assert!(clamped.wrap_boundaries.is_empty());
++    }
++}
++
++#[cfg(test)]
++mod bidi_tests {
++    use super::{bidi_levels, is_rtl_letter};
++
++    /// Whether the character starting at `at` in `text` reads right to left.
++    fn rtl_at(text: &str, at: &str) -> bool {
++        bidi_levels(text)[text.find(at).unwrap()].is_rtl()
++    }
++
++    #[test]
++    fn letter_classes() {
++        assert!(is_rtl_letter('م') && is_rtl_letter('ש') && is_rtl_letter('؟'));
++        assert!(!is_rtl_letter('m') && !is_rtl_letter('٣') && !is_rtl_letter('😍'));
++    }
++
++    #[test]
++    fn levels_of_arabic_text() {
++        // A lone Arabic letter has no neighbour, yet it is right to left.
++        assert!(rtl_at("م", "م"));
++        // Arabic paragraph with a Latin word and digits: the word and the digits run left to right.
++        let t = "مرحبا iPhone 12 قفزون";
++        assert!(rtl_at(t, "مرحبا"));
++        assert!(!rtl_at(t, "iPhone"));
++        assert!(!rtl_at(t, "12"));
++        assert!(rtl_at(t, "قفزون"));
++        // The space between two Arabic words reads with them.
++        assert!(rtl_at("مرحبا قفزون", " "));
++        // Marks follow their letter.
++        assert!(rtl_at("أحمّل", "\u{0651}"));
++        // Latin paragraph with an Arabic word: the Arabic word is right to left, the rest is not.
++        let u = "Hello مرحبا world";
++        assert!(!rtl_at(u, "Hello") && rtl_at(u, "مرحبا") && !rtl_at(u, "world"));
++        // Trailing space after Arabic text (the typed-space case).
++        assert!(rtl_at("مرحبا ", " "));
+     }
+ }
+diff -ruN --exclude=target --exclude=.cargo_vcs_info.json --exclude=Cargo.toml.orig --exclude=.cargo-ok a/gpui/src/window.rs b/gpui/src/window.rs
+--- a/gpui/src/window.rs
++++ b/gpui/src/window.rs
+@@ -4404,6 +4404,14 @@
+         profiling::finish_frame!();
+     }
+ 
++    /// Draws a frame and presents it now. For automated UI checks: macOS sends no frames to a
++    /// window behind others, so a picture of it would show an old state. (KAFZOON Studio
++    /// patch.)
++    pub fn draw_and_present(&mut self, cx: &mut App) {
++        self.draw(cx).clear(cx);
++        self.present();
++    }
++
+     /// Presents the most recently drawn frame if it hasn't been presented yet.
+     #[cfg(all(test, feature = "profiler"))]
+     pub fn present_if_needed(&mut self) {

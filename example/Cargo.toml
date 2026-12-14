@@ -9,9 +9,9 @@ description = "A window to try Arabic text in GPUI with the patches; also the st
 gpui-arabic = { path = "../gpui-arabic" }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-gpui-kit = "=0.13.0"
+gpui-kit = "=1.0.0"
 
 # In the browser (web/README.md): without `web-threads`, a default that needs nightly Rust.
 [target.'cfg(target_family = "wasm")'.dependencies]
-gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "component"] }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component"] }
 wasm-bindgen = "0.2"

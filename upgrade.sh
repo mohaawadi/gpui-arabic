@@ -7,7 +7,7 @@
 #   ./upgrade.sh finish VERSION    go on after fixing the conflicts `apply` left (*.rej)
 #
 # check:
-#   1. the crate versions that gpui-kit asks for (gpui-pre, gpui-pre-apple, gpui-base);
+#   1. the crate versions that gpui-kit asks for (gpui, gpui_platform_apple, gpui-base);
 #   2. the Arabic checks (checks/) against those crates as published, without the patches.
 #      A check that passes there is FIXED UPSTREAM: its patch is no longer needed;
 #   3. each file of patches/*.patch against the published code: already there word for word,
@@ -23,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD
 WORK=$ROOT/target/upgrade
-CRATES=(gpui-pre gpui-pre-apple gpui-base)
+CRATES=(gpui gpui_platform_apple gpui-base)
 export CARGO_TARGET_DIR=$WORK/build # shared, so crates.io dependencies compile once
 # GPUI's debug info and incremental caches take gigabytes per build; the checks need neither.
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
@@ -34,7 +34,7 @@ die() { echo "upgrade.sh: $*" >&2; exit 1; }
 # ---- versions ---------------------------------------------------------------------------------
 
 current_kit() { sed -n 's/^gpui-kit = { version = "=\([0-9.]*\)".*/\1/p' gpui-arabic/Cargo.toml; }
-current_versions() { # gpui-pre gpui-pre-apple gpui-base of the patched copies here
+current_versions() { # gpui gpui_platform_apple gpui-base of the patched copies here
     for c in "${CRATES[@]}"; do sed -n 's/^version = "\(.*\)"$/\1/p' "$c/Cargo.toml" | head -n 1; done | xargs
 }
 
@@ -43,7 +43,7 @@ latest_kit() {
         python3 -I -c 'import json, sys; print(json.load(sys.stdin)["crate"]["max_stable_version"])'
 }
 
-# The versions of gpui-pre, gpui-pre-apple and gpui-base that gpui-kit $1 brings (as an app gets them).
+# The versions of gpui, gpui_platform_apple and gpui-base that gpui-kit $1 brings (as an app gets them).
 resolve() {
     local dir=$WORK/resolve-$1
     rm -rf "$dir" && mkdir -p "$dir/src" && : > "$dir/src/lib.rs"
@@ -65,15 +65,15 @@ fetch() {
 
 # ---- the Arabic checks ------------------------------------------------------------------------
 
-# A workspace $1 with checks/ for gpui-kit $2 (gpui-pre-apple $3, gpui-pre $4); with $5,
+# A workspace $1 with checks/ for gpui-kit $2 (gpui_platform_apple $3, gpui $4); with $5,
 # [patch] to the crates in that directory.
 checks_workspace() {
-    local dir=$1 kit=$2 apple=$3 pre=$4 patched=${5:-}
+    local dir=$1 kit=$2 apple=$3 gpui=$4 patched=${5:-}
     rm -rf "$dir" && mkdir -p "$dir/example"
     rsync -a checks "$dir/" && rsync -a example/assets "$dir/example/"
     sed -i '' -e "s/^gpui-kit = { version = \"=[0-9.]*\"/gpui-kit = { version = \"=$kit\"/" \
-        -e "s/^gpui-pre-apple = \"=[0-9.]*\"/gpui-pre-apple = \"=$apple\"/" \
-        -e "s/^gpui-pre-wgpu = \"=[0-9.]*\"/gpui-pre-wgpu = \"=$pre\"/" "$dir/checks/Cargo.toml"
+        -e "s/^gpui_platform_apple = \"=[0-9.]*\"/gpui_platform_apple = \"=$apple\"/" \
+        -e "s/^gpui_renderer_wgpu = \"=[0-9.]*\"/gpui_renderer_wgpu = \"=$gpui\"/" "$dir/checks/Cargo.toml"
     {
         printf '[workspace]\nresolver = "2"\nmembers = ["checks"]\n'
         if [ -n "$patched" ]; then
@@ -141,15 +141,15 @@ apply_patch() {
 # ---- check ------------------------------------------------------------------------------------
 
 check() {
-    local kit=${1:-$(latest_kit)} pre apple base dir status=0
-    read -r pre apple base <<< "$(resolve "$kit")"
+    local kit=${1:-$(latest_kit)} gpui apple base dir status=0
+    read -r gpui apple base <<< "$(resolve "$kit")"
     dir=$WORK/$kit
-    echo "gpui-kit $kit: gpui-pre $pre, gpui-pre-apple $apple, gpui-base $base"
+    echo "gpui-kit $kit: gpui $gpui, gpui_platform_apple $apple, gpui-base $base"
     echo "this repository: gpui-kit $(current_kit) ($(current_versions | sed 's/ /, /g'))"
     echo
 
     echo "Arabic in the published crates (no patches):"
-    checks_workspace "$dir/published" "$kit" "$apple" "$pre"
+    checks_workspace "$dir/published" "$kit" "$apple" "$gpui"
     local fixed=()
     if run_checks "$dir/published"; then
         while read -r id result what; do
@@ -172,7 +172,7 @@ check() {
     local conflicts=0 already=()
     for c in "${CRATES[@]}"; do
         local v
-        case $c in gpui-pre) v=$pre ;; gpui-pre-apple) v=$apple ;; gpui-base) v=$base ;; esac
+        case $c in gpui) v=$gpui ;; gpui_platform_apple) v=$apple ;; gpui-base) v=$base ;; esac
         fetch "$c" "$v" "$dir/pristine"
         local lines applies=0
         lines=$(classify "$c" "$dir/pristine")
@@ -196,7 +196,7 @@ check() {
         status=1
     else
         echo "Arabic with the patches:"
-        checks_workspace "$dir/with-patches" "$kit" "$apple" "$pre" "$dir/patched"
+        checks_workspace "$dir/with-patches" "$kit" "$apple" "$gpui" "$dir/patched"
         if run_checks "$dir/with-patches" cosmic; then
             local failing
             failing=$(results "$dir/with-patches" | awk '$2 != "pass"')
@@ -226,13 +226,13 @@ check() {
 # ---- apply / finish ---------------------------------------------------------------------------
 
 apply() {
-    local kit=${1:-$(latest_kit)} pre apple base
+    local kit=${1:-$(latest_kit)} gpui apple base
     git diff --quiet && git diff --cached --quiet || die "commit or stash your changes first"
-    read -r pre apple base <<< "$(resolve "$kit")"
-    echo "moving to gpui-kit $kit: gpui-pre $pre, gpui-pre-apple $apple, gpui-base $base"
+    read -r gpui apple base <<< "$(resolve "$kit")"
+    echo "moving to gpui-kit $kit: gpui $gpui, gpui_platform_apple $apple, gpui-base $base"
     for c in "${CRATES[@]}"; do
         local v
-        case $c in gpui-pre) v=$pre ;; gpui-pre-apple) v=$apple ;; gpui-base) v=$base ;; esac
+        case $c in gpui) v=$gpui ;; gpui_platform_apple) v=$apple ;; gpui-base) v=$base ;; esac
         fetch "$c" "$v" "$ROOT"
         apply_patch "$c" "$ROOT"
     done
@@ -249,17 +249,17 @@ apply() {
 }
 
 finish() {
-    local kit=${1:?"finish VERSION"} old pre apple base old_pre old_apple old_base f
+    local kit=${1:?"finish VERSION"} old gpui apple base old_gpui old_apple old_base f
     [ -z "$(find "${CRATES[@]}" -name '*.rej')" ] || die "*.rej files left: fix them first"
     old=$(current_kit)
-    read -r old_pre old_apple old_base <<< "$(sed -n 's/.*(gpui-pre \([0-9.]*\), gpui-pre-apple \([0-9.]*\), gpui-base \([0-9.]*\)).*/\1 \2 \3/p' README.md | head -n 1)"
-    read -r pre apple base <<< "$(current_versions)"
+    read -r old_gpui old_apple old_base <<< "$(sed -n 's/.*(gpui \([0-9.]*\), gpui_platform_apple \([0-9.]*\), gpui-base \([0-9.]*\)).*/\1 \2 \3/p' README.md | head -n 1)"
+    read -r gpui apple base <<< "$(current_versions)"
     for f in README.md patches/README.md gpui-arabic/Cargo.toml example/Cargo.toml checks/Cargo.toml; do
         sed -i '' -e "s/=$old\"/=$kit\"/g" -e "s/=$old\`/=$kit\`/g" -e "s/gpui-kit $old\([^0-9]\)/gpui-kit $kit\1/g" \
-            -e "s/gpui-pre $old_pre, gpui-pre-apple $old_apple, gpui-base $old_base/gpui-pre $pre, gpui-pre-apple $apple, gpui-base $base/g" "$f"
+            -e "s/gpui $old_gpui, gpui_platform_apple $old_apple, gpui-base $old_base/gpui $gpui, gpui_platform_apple $apple, gpui-base $base/g" "$f"
     done
-    sed -i '' -e "s/^gpui-pre-apple = \"=[0-9.]*\"/gpui-pre-apple = \"=$apple\"/" \
-        -e "s/^gpui-pre-wgpu = \"=[0-9.]*\"/gpui-pre-wgpu = \"=$pre\"/" checks/Cargo.toml
+    sed -i '' -e "s/^gpui_platform_apple = \"=[0-9.]*\"/gpui_platform_apple = \"=$apple\"/" \
+        -e "s/^gpui_renderer_wgpu = \"=[0-9.]*\"/gpui_renderer_wgpu = \"=$gpui\"/" checks/Cargo.toml
     echo "building..."
     cargo build -q --workspace || die "the workspace does not build with gpui-kit $kit: fix it, then run finish again"
     cargo test -q -p gpui-arabic > /dev/null || die "cargo test -p gpui-arabic fails"

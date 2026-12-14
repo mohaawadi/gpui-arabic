@@ -6,12 +6,12 @@ publish = false
 description = "Arabic and right-to-left text in GPUI Kit apps: keyboard direction, aligned fields and paragraphs. Use it with the patched GPUI crates of this repository."
 
 [dependencies]
-# Exactly the version the patched crates belong to (gpui-pre 0.3.16, gpui-pre-apple 0.3.16, gpui-base 0.13.0).
+# Exactly the version the patched crates belong to (gpui 0.3.0, gpui_platform_apple 0.3.0, gpui-base 1.0.0).
 # A newer gpui-kit would bring unpatched crates: the patch is then silently not used.
 # No default features, so an app can leave out `web-threads` (nightly Rust) to build for the
 # browser; the app's own `gpui-kit` line turns the defaults on for the desktop.
-gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "component"] }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component"] }
 
 [dev-dependencies]
 # Windows without a screen for the tests (tests/fields.rs).
-gpui-kit = { version = "=0.13.0", features = ["component", "test-support"] }
+gpui-kit = { version = "=1.0.0", features = ["component", "test-support"] }

@@ -7,10 +7,10 @@ description = "Arabic behaviour checks for GPUI (real text shaping: CoreText, or
 
 [dependencies]
 # upgrade.sh rewrites these two versions when it checks another gpui-kit.
-gpui-kit = { version = "=0.13.0", features = ["component", "test-support"] }
+gpui-kit = { version = "=1.0.0", features = ["component", "test-support"] }
 # The text system of Linux and the browser (`cargo run -p arabic-checks -- cosmic`; the only one
-# elsewhere than macOS), the version of gpui-pre.
-gpui-pre-wgpu = "=0.3.16"
+# elsewhere than macOS), the version of gpui.
+gpui_renderer_wgpu = "=0.3.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui-pre-apple = "=0.3.16"
+gpui_platform_apple = "=0.3.0"

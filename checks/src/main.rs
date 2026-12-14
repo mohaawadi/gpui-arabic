@@ -76,15 +76,15 @@ fn main() {
 fn text_system(cosmic: bool) -> Arc<dyn PlatformTextSystem> {
     #[cfg(target_os = "macos")]
     if !cosmic {
-        return Arc::new(gpui_apple::AppleTextSystem::new());
+        return Arc::new(gpui_platform_apple::AppleTextSystem::new());
     }
     let _ = cosmic;
-    Arc::new(Cosmic(gpui_wgpu::CosmicTextSystem::new_without_system_fonts(FONT_FAMILY)))
+    Arc::new(Cosmic(gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(FONT_FAMILY)))
 }
 
 /// cosmic-text as in the browser: a family it does not have (the theme's monospace font, the
 /// window's default) becomes the font of the checks, as the browser gives it one of its own.
-struct Cosmic(gpui_wgpu::CosmicTextSystem);
+struct Cosmic(gpui_renderer_wgpu::CosmicTextSystem);
 
 impl PlatformTextSystem for Cosmic {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
@@ -126,7 +126,7 @@ impl PlatformTextSystem for Cosmic {
     }
 }
 
-// ---- text layout (gpui-pre, gpui-pre-apple) ------------------------------------------------
+// ---- text layout (gpui, gpui_platform_apple) -----------------------------------------------
 
 /// Runs a layout check in a test window, where the text system lives.
 fn text(cx: &mut TestAppContext, check: fn(&mut Window) -> Check) -> Check {
